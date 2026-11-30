@@ -2,7 +2,7 @@ import { Prisma } from "../generated/prisma/index.js";
 import { prisma } from "../db/prisma.js";
 import { HttpError } from "../middleware/error-handler.js";
 import { getProductById } from "../clients/products.client.js";
-import type { AddItemInput } from "../schemas/cart.schema.js";
+import type { AddItemInput, UpdateItemInput } from "../schemas/cart.schema.js";
 
 export async function getCartWithItems(cartId: string) {
   const cart = await prisma.cart.findUnique({
@@ -38,6 +38,41 @@ export async function addItemToCart(cartId: string, input: AddItemInput) {
       price: product.price,
     },
   });
+}
+
+function isRecordNotFound(err: unknown) {
+  return err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2025";
+}
+
+// Sets an absolute quantity. Only quantity changes: the price snapshot taken
+// on add is what orders charges, so products isn't consulted here.
+export async function updateItemQuantity(cartId: string, productId: string, input: UpdateItemInput) {
+  // Cart first, so an unknown cart and a product missing from a real cart
+  // get distinct 404 messages.
+  await getCartWithItems(cartId);
+  try {
+    return await prisma.cartItem.update({
+      where: { cartId_productId: { cartId, productId } },
+      data: { quantity: input.quantity },
+    });
+  } catch (err) {
+    if (isRecordNotFound(err)) {
+      throw new HttpError(404, `Product ${productId} is not in cart ${cartId}`);
+    }
+    throw err;
+  }
+}
+
+export async function removeItem(cartId: string, productId: string) {
+  await getCartWithItems(cartId);
+  try {
+    await prisma.cartItem.delete({ where: { cartId_productId: { cartId, productId } } });
+  } catch (err) {
+    if (isRecordNotFound(err)) {
+      throw new HttpError(404, `Product ${productId} is not in cart ${cartId}`);
+    }
+    throw err;
+  }
 }
 
 export async function clearCart(cartId: string) {

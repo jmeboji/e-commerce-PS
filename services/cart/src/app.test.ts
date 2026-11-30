@@ -167,3 +167,108 @@ describe("DELETE /carts/:cartId/items", () => {
     expect(res.status).toBe(404);
   });
 });
+
+describe("PATCH /carts/:cartId/items/:productId", () => {
+  let cartId: string;
+  let productId: string;
+
+  beforeEach(async () => {
+    vi.resetAllMocks();
+    const cart = await prisma.cart.create({ data: { userId: `user-${randomUUID()}` } });
+    cartId = cart.id;
+    productId = randomUUID();
+    await prisma.cartItem.create({ data: { cartId, productId, quantity: 2, price: "9.99" } });
+  });
+
+  afterEach(async () => {
+    await prisma.cart.delete({ where: { id: cartId } }).catch(() => {});
+  });
+
+  it("sets the quantity (absolute, not an increment) over real HTTP", async () => {
+    const res = await request(app).patch(`/carts/${cartId}/items/${productId}`).send({ quantity: 5 });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ cartId, productId, quantity: 5 });
+  });
+
+  it("keeps the price snapshot and doesn't call products", async () => {
+    const res = await request(app).patch(`/carts/${cartId}/items/${productId}`).send({ quantity: 1 });
+
+    expect(res.body.price).toBe("9.99");
+    expect(getProductByIdMock).not.toHaveBeenCalled();
+  });
+
+  it.each([0, -1, 1.5, "3"])("rejects quantity %j with a 400", async (quantity) => {
+    const res = await request(app).patch(`/carts/${cartId}/items/${productId}`).send({ quantity });
+
+    expect(res.status).toBe(400);
+    const item = await prisma.cartItem.findUniqueOrThrow({ where: { cartId_productId: { cartId, productId } } });
+    expect(item.quantity).toBe(2);
+  });
+
+  it("rejects a non-uuid productId with a 400", async () => {
+    const res = await request(app).patch(`/carts/${cartId}/items/not-a-uuid`).send({ quantity: 1 });
+    expect(res.status).toBe(400);
+  });
+
+  it("returns 404 for an unknown cart", async () => {
+    const res = await request(app).patch(`/carts/${randomUUID()}/items/${productId}`).send({ quantity: 1 });
+    expect(res.status).toBe(404);
+    expect(res.body.error).toMatch(/^Cart .* not found$/);
+  });
+
+  it("returns 404 for a product that isn't in the cart", async () => {
+    const res = await request(app).patch(`/carts/${cartId}/items/${randomUUID()}`).send({ quantity: 1 });
+    expect(res.status).toBe(404);
+    expect(res.body.error).toMatch(/is not in cart/);
+  });
+});
+
+describe("DELETE /carts/:cartId/items/:productId", () => {
+  let cartId: string;
+  let productId: string;
+  let otherProductId: string;
+
+  beforeEach(async () => {
+    const cart = await prisma.cart.create({ data: { userId: `user-${randomUUID()}` } });
+    cartId = cart.id;
+    productId = randomUUID();
+    otherProductId = randomUUID();
+    await prisma.cartItem.createMany({
+      data: [
+        { cartId, productId, quantity: 2, price: "9.99" },
+        { cartId, productId: otherProductId, quantity: 1, price: "5.00" },
+      ],
+    });
+  });
+
+  afterEach(async () => {
+    await prisma.cart.delete({ where: { id: cartId } }).catch(() => {});
+  });
+
+  it("removes only that item over real HTTP", async () => {
+    const res = await request(app).delete(`/carts/${cartId}/items/${productId}`);
+    expect(res.status).toBe(204);
+
+    const followUp = await request(app).get(`/carts/${cartId}`);
+    expect(followUp.body.items).toEqual([expect.objectContaining({ productId: otherProductId })]);
+  });
+
+  it("returns 404 when the item was already removed", async () => {
+    await request(app).delete(`/carts/${cartId}/items/${productId}`);
+    const res = await request(app).delete(`/carts/${cartId}/items/${productId}`);
+    expect(res.status).toBe(404);
+    expect(res.body.error).toMatch(/is not in cart/);
+  });
+
+  it("returns 404 for an unknown cart", async () => {
+    const res = await request(app).delete(`/carts/${randomUUID()}/items/${productId}`);
+    expect(res.status).toBe(404);
+    expect(res.body.error).toMatch(/^Cart .* not found$/);
+  });
+
+  it("rejects a non-uuid productId with a 400", async () => {
+    const res = await request(app).delete(`/carts/${cartId}/items/not-a-uuid`);
+    expect(res.status).toBe(400);
+  });
+});
