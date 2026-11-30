@@ -77,6 +77,7 @@ python -m src.worker                        # separately: the ProductChanged con
 | `pnpm test:integration` | Runs `test:integration` in every service, sequentially — see [Running tests](#running-tests) |
 | `pnpm test:all`     | Runs `pnpm test` then `pnpm test:integration` |
 | `pnpm typecheck`    | Runs `typecheck` in every workspace package that has one |
+| `pnpm lint`         | Runs `lint` in every workspace package that has one (currently `apps/web`) |
 | `pnpm docker:up`    | Starts local infra (Postgres + LocalStack) in the background |
 | `pnpm docker:down`  | Stops local infra                                   |
 | `pnpm docker:logs`  | Tails the Postgres container logs                   |
@@ -92,6 +93,16 @@ Each app/service/package that implements a script (build/test/typecheck/dev) def
 - `pnpm test:integration` (root) — runs every service's **integration tests sequentially**, not in parallel. Several integration tests (`orders`, `inventory`) interact with the same real LocalStack SQS queue; running them concurrently can cause one test to consume or purge a message another test is asserting on, producing an intermittent false failure that is not a real product bug (see ECOM-14c).
 - `pnpm test:all` (root) — runs both, in the correct order.
 - Within a single service (e.g. `cd services/orders && pnpm test`), unit and integration tests always run together safely — the collision only happens *across* services sharing infra, run in parallel.
+- `recommendations` (Python): `cd services/recommendations && python -m pytest`. Its tests use their own `recommendations_test_db`, never the dev `recommendations_db`; `src/tests/conftest.py` creates it (with the `vector` extension) on first run and empties `product_embeddings` at the start of each run. Override with `TEST_DATABASE_URL` (the database name must contain `test`).
+
+### CI
+
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every pull request and on pushes to `main`, against a pgvector Postgres on port 5433 (so the `.env.example` files work as-is):
+
+- **Node:** `pnpm typecheck`, `pnpm lint`, `pnpm build`, then `prisma migrate deploy` for each service and `pnpm test` (unit tests).
+- **Recommendations:** `pytest`, minus the two tests that need LocalStack and a running `products` service.
+
+Integration tests (`pnpm test:integration`, and those two Python tests) are not run in CI; they need LocalStack and Terraform. Run them locally with `pnpm test:all`.
 
 ## Local messaging (LocalStack)
 

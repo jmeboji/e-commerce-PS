@@ -9,6 +9,7 @@
     "test:integration": "pnpm -r --sequential --filter=./services/* test:integration",
     "test:all": "pnpm test && pnpm test:integration",
     "typecheck": "pnpm -r typecheck",
+    "lint": "pnpm -r lint",
     "docker:up": "docker compose up -d",
     "docker:down": "docker compose down",
     "docker:logs": "docker compose logs -f postgres",

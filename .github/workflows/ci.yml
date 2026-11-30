@@ -1,0 +1,108 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# Both jobs run against a pgvector Postgres published on 5433, the same port
+# local dev uses, so every service's .env.example works unchanged.
+# Integration tests (LocalStack SQS/SNS, cross-service processes) are not
+# run here; see "Running tests" in the README.
+
+jobs:
+  node:
+    name: Node (typecheck, lint, build, unit tests)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: 5433
+      PGPASSWORD: postgres
+      POSTGRES_USER: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: Create .env files from the examples
+        run: |
+          for example in services/*/.env.example; do cp "$example" "${example%.example}"; done
+          cp apps/web/.env.local.example apps/web/.env.local
+
+      - name: Generate Prisma clients
+        run: pnpm -r --filter "./services/*" prisma:generate
+
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm build
+
+      - name: Create databases and apply migrations
+        run: |
+          bash docker/postgres/init/01-create-databases.sh
+          psql -U postgres -v ON_ERROR_STOP=1 -f docker/postgres/init/02-enable-pgvector.sql
+          pnpm -r --filter "./services/*" exec prisma migrate deploy
+
+      - run: pnpm test
+
+  recommendations:
+    name: Recommendations (unit tests)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/recommendations
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: services/recommendations/pyproject.toml
+      # The default torch wheel on Linux bundles CUDA (several GB); the
+      # embedding model only ever runs on CPU.
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -e ".[dev]"
+      - run: cp .env.example .env
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: huggingface-all-MiniLM-L6-v2
+      # conftest.py creates recommendations_test_db on first run. The two
+      # files ignored here need LocalStack (and a running products service).
+      - run: >-
+          python -m pytest
+          --ignore=src/tests/test_product_changed_integration.py
+          --ignore=src/tests/test_products_cross_service_integration.py
