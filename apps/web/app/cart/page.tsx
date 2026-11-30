@@ -3,6 +3,7 @@ import { getProductById } from "@/lib/api/products";
 import { getCurrentCart } from "@/lib/cart-session";
 import { formatPrice } from "@/lib/format";
 import { fromCents, toCents } from "@/lib/money";
+import { CartItemControls } from "@/components/cart-item-controls";
 import { CheckoutButton } from "@/components/checkout-button";
 import { clearCurrentCart } from "./actions";
 
@@ -48,6 +49,11 @@ export default async function CartPage() {
                 <span className="text-sm text-zinc-600 dark:text-zinc-400">
                   {item.quantity} × {formatPrice(item.price)}
                 </span>
+                <CartItemControls
+                  key={`${item.id}-${item.quantity}`}
+                  productId={item.productId}
+                  quantity={item.quantity}
+                />
               </div>
               <span className="font-medium">{formatPrice(fromCents(toCents(item.price) * item.quantity))}</span>
             </li>

@@ -2,7 +2,7 @@
 
 import { refresh, revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { addItemToCart, clearCart } from "@/lib/api/cart";
+import { addItemToCart, clearCart, removeCartItem, updateCartItemQuantity } from "@/lib/api/cart";
 import { createOrder } from "@/lib/api/orders";
 import { getCurrentCart, getOrCreateCart } from "@/lib/cart-session";
 
@@ -39,6 +39,55 @@ export async function clearCurrentCart(): Promise<void> {
   if (!cart) return;
   await clearCart(cart.id);
   refresh();
+}
+
+export type CartItemState = { message: string };
+
+// Both item actions act on the cart in the visitor's own cookie; only the
+// productId comes from the form, so nobody can edit someone else's cart.
+export async function updateCartItem(
+  _prevState: CartItemState,
+  formData: FormData,
+): Promise<CartItemState> {
+  const productId = formData.get("productId");
+  const quantity = Number(formData.get("quantity"));
+  if (typeof productId !== "string" || !Number.isInteger(quantity) || quantity < 1 || quantity > MAX_QUANTITY) {
+    return { message: `Choose a quantity between 1 and ${MAX_QUANTITY}.` };
+  }
+
+  try {
+    const cart = await getCurrentCart();
+    const item = cart && (await updateCartItemQuantity(cart.id, productId, quantity));
+    if (!item) {
+      refresh();
+      return { message: "This item is no longer in your cart." };
+    }
+  } catch (err) {
+    console.error(`updateCartItem failed for product ${productId}:`, err);
+    return { message: "Couldn't update this item. Please try again." };
+  }
+
+  refresh();
+  return { message: "" };
+}
+
+export async function removeFromCart(
+  _prevState: CartItemState,
+  formData: FormData,
+): Promise<CartItemState> {
+  const productId = formData.get("productId");
+  if (typeof productId !== "string") return { message: "" };
+
+  try {
+    const cart = await getCurrentCart();
+    if (cart) await removeCartItem(cart.id, productId);
+  } catch (err) {
+    console.error(`removeFromCart failed for product ${productId}:`, err);
+    return { message: "Couldn't remove this item. Please try again." };
+  }
+
+  refresh();
+  return { message: "" };
 }
 
 export type CheckoutState = { message: string };
