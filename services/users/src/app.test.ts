@@ -1,6 +1,10 @@
-import { describe, expect, it } from "vitest";
+import "dotenv/config";
+import { randomUUID } from "node:crypto";
+import { afterAll, afterEach, describe, expect, it } from "vitest";
 import request from "supertest";
 import { createApp } from "./app.js";
+import { prisma } from "./db/prisma.js";
+import { verifyPassword } from "./lib/password.js";
 
 const app = createApp();
 
@@ -29,5 +33,108 @@ describe("unknown routes", () => {
   it("returns 404", async () => {
     const res = await request(app).get("/does-not-exist");
     expect(res.status).toBe(404);
+  });
+});
+
+describe("POST /users", () => {
+  const created: string[] = [];
+  const newUser = (overrides: Record<string, unknown> = {}) => ({
+    email: `user-${randomUUID()}@example.com`,
+    name: "Ada",
+    password: "a-long-enough-password",
+    ...overrides,
+  });
+  async function create(body: Record<string, unknown>) {
+    const res = await request(app).post("/users").send(body);
+    if (res.status === 201) created.push(res.body.id);
+    return res;
+  }
+
+  afterEach(async () => {
+    await prisma.user.deleteMany({ where: { id: { in: created.splice(0) } } });
+  });
+
+  afterAll(async () => {
+    await prisma.$disconnect();
+  });
+
+  it("creates a user and never returns the password or its hash", async () => {
+    const body = newUser();
+    const res = await create(body);
+
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ email: body.email, name: "Ada" });
+    expect(res.body).not.toHaveProperty("passwordHash");
+    expect(res.body).not.toHaveProperty("password");
+    expect(JSON.stringify(res.body)).not.toContain(body.password);
+  });
+
+  it("stores a verifiable hash, not the password", async () => {
+    const body = newUser();
+    const res = await create(body);
+
+    const { passwordHash } = await prisma.user.findUniqueOrThrow({
+      where: { id: res.body.id },
+      omit: { passwordHash: false },
+    });
+    expect(passwordHash).not.toContain(body.password);
+    expect(await verifyPassword(body.password, passwordHash)).toBe(true);
+  });
+
+  it("normalises the email to trimmed lowercase", async () => {
+    const res = await create(newUser({ email: "  Mixed.Case@Example.COM " }));
+    expect(res.body.email).toBe("mixed.case@example.com");
+  });
+
+  it("returns 409 for an email that's already taken, ignoring case", async () => {
+    const body = newUser();
+    await create(body);
+
+    const res = await create(newUser({ email: body.email.toUpperCase() }));
+    expect(res.status).toBe(409);
+    expect(res.body.error).toBe("A user with this email already exists");
+  });
+
+  it.each([
+    ["a missing password", { password: undefined }],
+    ["a 7-character password", { password: "1234567" }],
+    ["a 129-character password", { password: "x".repeat(129) }],
+    ["a blank name", { name: "   " }],
+  ])("rejects %s with a 400", async (_label, overrides) => {
+    const res = await create(newUser(overrides));
+    expect(res.status).toBe(400);
+  });
+
+  it("leaves the hash out of GET /users/:id and GET /users", async () => {
+    const res = await create(newUser());
+
+    const one = await request(app).get(`/users/${res.body.id}`);
+    expect(one.status).toBe(200);
+    expect(one.body).not.toHaveProperty("passwordHash");
+
+    const all = await request(app).get("/users");
+    expect(all.body.every((u: object) => !("passwordHash" in u))).toBe(true);
+  });
+
+  it("returns 409 when PATCH changes the email to one that's taken", async () => {
+    const taken = newUser();
+    await create(taken);
+    const other = await create(newUser());
+
+    const res = await request(app).patch(`/users/${other.body.id}`).send({ email: taken.email });
+    expect(res.status).toBe(409);
+  });
+
+  it("ignores a password sent to PATCH", async () => {
+    const body = newUser();
+    const res = await create(body);
+
+    await request(app).patch(`/users/${res.body.id}`).send({ name: "Grace", password: "a-different-password" });
+
+    const { passwordHash } = await prisma.user.findUniqueOrThrow({
+      where: { id: res.body.id },
+      omit: { passwordHash: false },
+    });
+    expect(await verifyPassword(body.password, passwordHash)).toBe(true);
   });
 });

@@ -1,4 +1,6 @@
+import { Prisma } from "../generated/prisma/index.js";
 import { prisma } from "../db/prisma.js";
+import { hashPassword } from "../lib/password.js";
 import { HttpError } from "../middleware/error-handler.js";
 import type { CreateUserInput, UpdateUserInput } from "../schemas/user.schema.js";
 
@@ -14,13 +16,32 @@ export async function getUser(id: string) {
   return user;
 }
 
-export function createUser(input: CreateUserInput) {
-  return prisma.user.create({ data: input });
+// email is @unique: map the constraint violation to a 409 instead of a 500.
+// Catching it rather than checking first means two concurrent sign-ups with
+// the same email can't both pass a check; the unique index decides.
+function rethrowDuplicateEmail(err: unknown): never {
+  if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+    throw new HttpError(409, "A user with this email already exists");
+  }
+  throw err;
+}
+
+export async function createUser({ password, ...input }: CreateUserInput) {
+  const passwordHash = await hashPassword(password);
+  try {
+    return await prisma.user.create({ data: { ...input, passwordHash } });
+  } catch (err) {
+    rethrowDuplicateEmail(err);
+  }
 }
 
 export async function updateUser(id: string, input: UpdateUserInput) {
   await getUser(id);
-  return prisma.user.update({ where: { id }, data: input });
+  try {
+    return await prisma.user.update({ where: { id }, data: input });
+  } catch (err) {
+    rethrowDuplicateEmail(err);
+  }
 }
 
 export async function deleteUser(id: string) {
