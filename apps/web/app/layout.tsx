@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Geist, Geist_Mono } from "next/font/google";
+import { AccountNav } from "@/components/account-nav";
 import { CartLink } from "@/components/cart-link";
 import { SearchBox } from "@/components/search-box";
 import "./globals.css";
@@ -33,7 +34,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
               E-commerce PS
             </Link>
             <SearchBox />
-            <CartLink />
+            <div className="flex items-center gap-6">
+              <AccountNav />
+              <CartLink />
+            </div>
           </nav>
         </header>
         <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8">{children}</main>
