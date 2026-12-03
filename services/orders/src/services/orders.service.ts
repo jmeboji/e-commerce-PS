@@ -58,6 +58,15 @@ export async function createOrder(input: CreateOrderInput) {
   return order;
 }
 
+// Newest first. No pagination yet; fine at one shopper's order volume.
+export function listOrdersForUser(userId: string) {
+  return prisma.order.findMany({
+    where: { userId },
+    include: { items: true },
+    orderBy: { createdAt: "desc" },
+  });
+}
+
 export async function getOrder(id: string) {
   const order = await prisma.order.findUnique({
     where: { id },

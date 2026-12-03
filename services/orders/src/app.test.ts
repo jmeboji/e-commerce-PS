@@ -137,3 +137,40 @@ describe("GET /orders/:id", () => {
     expect(res.status).toBe(404);
   });
 });
+
+describe("GET /orders?userId=", () => {
+  it("lists only that user's orders, newest first, with items", async () => {
+    const userId = randomUUID();
+    const older = await prisma.order.create({
+      data: {
+        userId,
+        total: "5.00",
+        createdAt: new Date(Date.now() - 60_000),
+        items: { create: [{ productId: randomUUID(), quantity: 1, price: "5.00" }] },
+      },
+    });
+    const newer = await prisma.order.create({
+      data: { userId, total: "9.99", items: { create: [{ productId: randomUUID(), quantity: 1, price: "9.99" }] } },
+    });
+    const someoneElse = await prisma.order.create({ data: { userId: randomUUID(), total: "1.00" } });
+
+    const res = await request(app).get("/orders").query({ userId });
+
+    expect(res.status).toBe(200);
+    expect(res.body.map((o: { id: string }) => o.id)).toEqual([newer.id, older.id]);
+    expect(res.body[0].items).toHaveLength(1);
+
+    await prisma.order.deleteMany({ where: { id: { in: [older.id, newer.id, someoneElse.id] } } });
+  });
+
+  it("returns an empty list for a user with no orders", async () => {
+    const res = await request(app).get("/orders").query({ userId: randomUUID() });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual([]);
+  });
+
+  it("refuses to list without a userId", async () => {
+    const res = await request(app).get("/orders");
+    expect(res.status).toBe(400);
+  });
+});

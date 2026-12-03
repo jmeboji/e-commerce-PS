@@ -14,4 +14,9 @@ export const orderIdParamSchema = z.object({
   id: z.string().uuid(),
 });
 
+// userId is required: there's deliberately no "list every order".
+export const listOrdersQuerySchema = z.object({
+  userId: z.string().min(1),
+});
+
 export type CreateOrderInput = z.infer<typeof createOrderSchema>;
