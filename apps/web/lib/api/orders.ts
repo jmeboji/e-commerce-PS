@@ -36,3 +36,10 @@ export async function getOrderById(id: string): Promise<OrderResponse | null> {
   if (!res.ok) throw new Error(`Orders service responded with ${res.status}`);
   return (await res.json()) as OrderResponse;
 }
+
+// Newest first.
+export async function listOrdersForUser(userId: string): Promise<OrderResponse[]> {
+  const res = await fetch(`${env.ORDERS_URL}/orders?userId=${encodeURIComponent(userId)}`, { cache: "no-store" });
+  if (!res.ok) throw new Error(`Orders service responded with ${res.status}`);
+  return (await res.json()) as OrderResponse[];
+}

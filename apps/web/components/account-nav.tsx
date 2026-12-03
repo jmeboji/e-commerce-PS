@@ -23,6 +23,9 @@ export async function AccountNav() {
   return (
     <form action={logOut} className="flex items-center gap-3 text-sm">
       <span>Hi, {user.name}</span>
+      <Link href="/orders" className="hover:underline">
+        Orders
+      </Link>
       <button type="submit" className="hover:underline">
         Log out
       </button>

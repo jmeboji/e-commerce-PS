@@ -2,8 +2,21 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { createSession, createUser, deleteSession } from "@/lib/api/users";
+import { createSession, createUser, deleteSession, type SessionResponse } from "@/lib/api/users";
 import { clearSessionCookie, getSessionToken, safeNextPath, setSessionCookie } from "@/lib/auth";
+import { adoptGuestCart, forgetCart } from "@/lib/cart-session";
+
+// Logs in this browser: session cookie, then the guest's cart joins the
+// account's. A failed merge doesn't block the login; the guest's items stay
+// in their guest cart, which the account just doesn't show.
+async function startSession(session: SessionResponse): Promise<void> {
+  await setSessionCookie(session.token, session.expiresAt);
+  try {
+    await adoptGuestCart(session.user.id);
+  } catch (err) {
+    console.error(`Couldn't move the guest cart into account ${session.user.id}:`, err);
+  }
+}
 
 // Field values come back on an error so the form can keep them. Never the
 // password: it isn't sent back to the browser.
@@ -55,7 +68,7 @@ export async function signUp(_prevState: AuthFormState, formData: FormData): Pro
     redirect(`/login?next=${encodeURIComponent(next)}`);
   }
 
-  await setSessionCookie(session.token, session.expiresAt);
+  await startSession(session);
   // The header (in the root layout) shows who's logged in; a redirect alone
   // doesn't re-render it.
   revalidatePath("/", "layout");
@@ -78,7 +91,7 @@ export async function logIn(_prevState: AuthFormState, formData: FormData): Prom
     return { email, message: "That email and password don't match an account." };
   }
 
-  await setSessionCookie(session.token, session.expiresAt);
+  await startSession(session);
   revalidatePath("/", "layout");
   redirect(next);
 }
@@ -95,6 +108,7 @@ export async function logOut(): Promise<void> {
     }
   }
   await clearSessionCookie();
+  await forgetCart();
   revalidatePath("/", "layout");
   redirect("/");
 }

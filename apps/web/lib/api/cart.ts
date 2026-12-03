@@ -79,3 +79,14 @@ export async function removeCartItem(cartId: string, productId: string): Promise
   if (res.status === 404) return;
   if (!res.ok) throw new Error(`Cart service responded with ${res.status}`);
 }
+
+// Moves the source cart's items into the target and deletes the source.
+export async function mergeCarts(targetCartId: string, sourceCartId: string): Promise<CartResponse> {
+  const res = await fetch(`${env.CART_URL}/carts/${targetCartId}/merge`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ sourceCartId }),
+  });
+  if (!res.ok) throw new Error(`Cart service responded with ${res.status}`);
+  return (await res.json()) as CartResponse;
+}
