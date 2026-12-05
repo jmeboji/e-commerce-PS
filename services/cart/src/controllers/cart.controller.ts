@@ -5,6 +5,7 @@ import {
   cartIdParamSchema,
   cartItemParamSchema,
   createCartSchema,
+  mergeCartSchema,
   updateItemSchema,
 } from "../schemas/cart.schema.js";
 
@@ -45,6 +46,17 @@ export async function removeItem(req: Request, res: Response, next: NextFunction
     const { cartId, productId } = cartItemParamSchema.parse(req.params);
     await cartService.removeItem(cartId, productId);
     res.status(204).send();
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function merge(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { cartId } = cartIdParamSchema.parse(req.params);
+    const input = mergeCartSchema.parse(req.body);
+    const cart = await cartService.mergeCarts(cartId, input);
+    res.json(cart);
   } catch (err) {
     next(err);
   }

@@ -2,18 +2,21 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getOrderById } from "@/lib/api/orders";
 import { getProductById } from "@/lib/api/products";
+import { getCurrentUser } from "@/lib/auth";
 import { getGuestId } from "@/lib/cart-session";
 import { formatPrice } from "@/lib/format";
 import { fromCents, toCents } from "@/lib/money";
 
 export default async function OrderPage(props: PageProps<"/orders/[id]">) {
   const { id } = await props.params;
-  const [order, guestId] = await Promise.all([getOrderById(id), getGuestId()]);
+  const [order, user, guestId] = await Promise.all([getOrderById(id), getCurrentUser(), getGuestId()]);
 
   // Order ids end up in URLs, logs and events, so holding one isn't proof
-  // of ownership. Someone else's order gets the same 404 as a missing one,
-  // so the page doesn't confirm that an id exists.
-  if (!order || order.userId !== guestId) {
+  // of ownership. Viewable by the account that placed it, or by the guest
+  // (this browser) that placed it. Someone else's order gets the same 404 as
+  // a missing one, so the page doesn't confirm that an id exists.
+  const owners = [user?.id, guestId].filter(Boolean);
+  if (!order || !owners.includes(order.userId)) {
     notFound();
   }
 

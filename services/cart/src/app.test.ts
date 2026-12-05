@@ -272,3 +272,79 @@ describe("DELETE /carts/:cartId/items/:productId", () => {
     expect(res.status).toBe(400);
   });
 });
+
+describe("POST /carts/:cartId/merge", () => {
+  let targetId: string;
+  let sourceId: string;
+  const shared = randomUUID();
+  const sourceOnly = randomUUID();
+  const targetOnly = randomUUID();
+
+  beforeEach(async () => {
+    vi.resetAllMocks();
+    const target = await prisma.cart.create({ data: { userId: `user-${randomUUID()}` } });
+    const source = await prisma.cart.create({ data: { userId: `guest-${randomUUID()}` } });
+    targetId = target.id;
+    sourceId = source.id;
+    await prisma.cartItem.createMany({
+      data: [
+        { cartId: targetId, productId: shared, quantity: 1, price: "10.00" },
+        { cartId: targetId, productId: targetOnly, quantity: 4, price: "3.00" },
+        { cartId: sourceId, productId: shared, quantity: 2, price: "12.00" },
+        { cartId: sourceId, productId: sourceOnly, quantity: 3, price: "7.50" },
+      ],
+    });
+  });
+
+  afterEach(async () => {
+    await prisma.cart.deleteMany({ where: { id: { in: [targetId, sourceId] } } });
+  });
+
+  it("moves the source's items into the target and deletes the source", async () => {
+    const res = await request(app).post(`/carts/${targetId}/merge`).send({ sourceCartId: sourceId });
+
+    expect(res.status).toBe(200);
+    expect(res.body.id).toBe(targetId);
+    const byProduct = Object.fromEntries(
+      res.body.items.map((i: { productId: string; quantity: number; price: string }) => [i.productId, i]),
+    );
+    // Shared product: quantities add up, the target's price snapshot stays.
+    expect(byProduct[shared]).toMatchObject({ quantity: 3, price: "10" });
+    // Source-only product: keeps the price the guest saw.
+    expect(byProduct[sourceOnly]).toMatchObject({ quantity: 3, price: "7.5" });
+    expect(byProduct[targetOnly]).toMatchObject({ quantity: 4, price: "3" });
+    expect(await prisma.cart.findUnique({ where: { id: sourceId } })).toBeNull();
+    expect(getProductByIdMock).not.toHaveBeenCalled();
+  });
+
+  it("moves each item exactly once under concurrent merges of the same source", async () => {
+    const responses = await Promise.all(
+      Array.from({ length: 3 }, () => request(app).post(`/carts/${targetId}/merge`).send({ sourceCartId: sourceId })),
+    );
+
+    expect(responses.map((r) => r.status).sort()).toEqual([200, 404, 404]);
+    const sharedItem = await prisma.cartItem.findUniqueOrThrow({
+      where: { cartId_productId: { cartId: targetId, productId: shared } },
+    });
+    expect(sharedItem.quantity).toBe(3);
+  });
+
+  it("returns 404 for an unknown source or target", async () => {
+    const unknownSource = await request(app).post(`/carts/${targetId}/merge`).send({ sourceCartId: randomUUID() });
+    const unknownTarget = await request(app).post(`/carts/${randomUUID()}/merge`).send({ sourceCartId: sourceId });
+
+    expect(unknownSource.status).toBe(404);
+    expect(unknownTarget.status).toBe(404);
+    expect(await prisma.cartItem.count({ where: { cartId: sourceId } })).toBe(2);
+  });
+
+  it("rejects merging a cart into itself with a 400", async () => {
+    const res = await request(app).post(`/carts/${targetId}/merge`).send({ sourceCartId: targetId });
+    expect(res.status).toBe(400);
+  });
+
+  it("rejects a non-uuid sourceCartId with a 400", async () => {
+    const res = await request(app).post(`/carts/${targetId}/merge`).send({ sourceCartId: "nope" });
+    expect(res.status).toBe(400);
+  });
+});

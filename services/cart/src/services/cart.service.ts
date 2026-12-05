@@ -2,7 +2,7 @@ import { Prisma } from "../generated/prisma/index.js";
 import { prisma } from "../db/prisma.js";
 import { HttpError } from "../middleware/error-handler.js";
 import { getProductById } from "../clients/products.client.js";
-import type { AddItemInput, UpdateItemInput } from "../schemas/cart.schema.js";
+import type { AddItemInput, MergeCartInput, UpdateItemInput } from "../schemas/cart.schema.js";
 
 export async function getCartWithItems(cartId: string) {
   const cart = await prisma.cart.findUnique({
@@ -73,6 +73,41 @@ export async function removeItem(cartId: string, productId: string) {
     }
     throw err;
   }
+}
+
+// Moves every item of the source cart into the target, then deletes the
+// source: how a guest's cart joins their account's cart at login.
+// - A product already in the target: quantities add up, and the target's
+//   price snapshot is kept (same rule as a repeat add)
+// - A product only in the source: moves with the source's price snapshot,
+//   the price the shopper saw when adding it
+// One transaction, with the source row locked first, so two concurrent
+// merges of the same source (a double-submitted login) can't both copy its
+// items: the second waits, then finds the source gone and gets a 404.
+export async function mergeCarts(targetCartId: string, { sourceCartId }: MergeCartInput) {
+  if (sourceCartId === targetCartId) {
+    throw new HttpError(400, "Can't merge a cart into itself");
+  }
+  await getCartWithItems(targetCartId);
+
+  await prisma.$transaction(async (tx) => {
+    const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "Cart" WHERE id = ${sourceCartId} FOR UPDATE`;
+    if (locked.length === 0) {
+      throw new HttpError(404, `Cart ${sourceCartId} not found`);
+    }
+    const items = await tx.cartItem.findMany({ where: { cartId: sourceCartId } });
+    for (const item of items) {
+      await tx.cartItem.upsert({
+        where: { cartId_productId: { cartId: targetCartId, productId: item.productId } },
+        update: { quantity: { increment: item.quantity } },
+        create: { cartId: targetCartId, productId: item.productId, quantity: item.quantity, price: item.price },
+      });
+    }
+    // Cascades to the source's items.
+    await tx.cart.delete({ where: { id: sourceCartId } });
+  });
+
+  return getCartWithItems(targetCartId);
 }
 
 export async function clearCart(cartId: string) {

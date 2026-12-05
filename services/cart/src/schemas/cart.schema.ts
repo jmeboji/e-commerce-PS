@@ -20,6 +20,11 @@ export const updateItemSchema = z.object({
   quantity: z.number().int().positive(),
 });
 
+export const mergeCartSchema = z.object({
+  sourceCartId: z.string().uuid(),
+});
+
+export type MergeCartInput = z.infer<typeof mergeCartSchema>;
 export type AddItemInput = z.infer<typeof addItemSchema>;
 export type UpdateItemInput = z.infer<typeof updateItemSchema>;
 
