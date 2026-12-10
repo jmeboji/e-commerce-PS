@@ -48,7 +48,7 @@ jobs:
       - name: Create .env files from the examples
         run: |
           for example in services/*/.env.example; do cp "$example" "${example%.example}"; done
-          cp apps/web/.env.local.example apps/web/.env.local
+          for example in apps/*/.env.local.example; do cp "$example" "${example%.example}"; done
 
       - name: Generate Prisma clients
         run: pnpm -r --filter "./services/*" prisma:generate

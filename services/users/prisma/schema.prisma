@@ -15,9 +15,17 @@ model User {
   // scrypt hash with its parameters and salt (see src/lib/password.ts),
   // never the password itself. Never returned by the API.
   passwordHash String
+  // Only changed by scripts/make-admin.ts: no API sets it, so nobody can
+  // promote themselves.
+  role         Role      @default(CUSTOMER)
   sessions     Session[]
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
+}
+
+enum Role {
+  CUSTOMER
+  ADMIN
 }
 
 // A login. The browser holds a random token; only its SHA-256 is stored, so
