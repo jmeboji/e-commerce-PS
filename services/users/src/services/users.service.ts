@@ -1,4 +1,4 @@
-import { Prisma } from "../generated/prisma/index.js";
+import { Prisma, type Role } from "../generated/prisma/index.js";
 import { prisma } from "../db/prisma.js";
 import { hashPassword } from "../lib/password.js";
 import { HttpError } from "../middleware/error-handler.js";
@@ -47,4 +47,17 @@ export async function updateUser(id: string, input: UpdateUserInput) {
 export async function deleteUser(id: string) {
   await getUser(id);
   await prisma.user.delete({ where: { id } });
+}
+
+// Deliberately not exposed over HTTP: roles change only through
+// scripts/make-admin.ts, run by someone with access to the database.
+export async function setUserRole(email: string, role: Role) {
+  try {
+    return await prisma.user.update({ where: { email: email.trim().toLowerCase() }, data: { role } });
+  } catch (err) {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2025") {
+      throw new HttpError(404, `No user with email ${email}`);
+    }
+    throw err;
+  }
 }

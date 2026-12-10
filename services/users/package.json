@@ -13,7 +13,8 @@
     "test:integration": "vitest run integration --passWithNoTests",
     "test:watch": "vitest",
     "prisma:generate": "prisma generate",
-    "prisma:migrate": "prisma migrate dev"
+    "prisma:migrate": "prisma migrate dev",
+    "make-admin": "tsx src/scripts/make-admin.ts"
   },
   "keywords": [],
   "author": "",

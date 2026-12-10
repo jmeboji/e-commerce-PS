@@ -5,6 +5,7 @@ import request from "supertest";
 import { createApp } from "./app.js";
 import { prisma } from "./db/prisma.js";
 import { verifyPassword } from "./lib/password.js";
+import { setUserRole } from "./services/users.service.js";
 
 const app = createApp();
 
@@ -136,5 +137,48 @@ describe("POST /users", () => {
       omit: { passwordHash: false },
     });
     expect(await verifyPassword(body.password, passwordHash)).toBe(true);
+  });
+});
+
+describe("roles", () => {
+  const ids: string[] = [];
+  const signUp = async (body: Record<string, unknown> = {}) => {
+    const res = await request(app)
+      .post("/users")
+      .send({ email: `user-${randomUUID()}@example.com`, name: "Ada", password: "a-long-enough-password", ...body });
+    ids.push(res.body.id);
+    return res;
+  };
+
+  afterEach(async () => {
+    await prisma.user.deleteMany({ where: { id: { in: ids.splice(0) } } });
+  });
+
+  it("new accounts are customers, and the role is in responses", async () => {
+    const res = await signUp();
+    expect(res.body.role).toBe("CUSTOMER");
+    expect((await request(app).get(`/users/${res.body.id}`)).body.role).toBe("CUSTOMER");
+  });
+
+  it("ignores a role sent at sign-up", async () => {
+    const res = await signUp({ role: "ADMIN" });
+    expect(res.status).toBe(201);
+    expect(res.body.role).toBe("CUSTOMER");
+  });
+
+  it("ignores a role sent to PATCH", async () => {
+    const created = await signUp();
+    await request(app).patch(`/users/${created.body.id}`).send({ role: "ADMIN" });
+    expect((await request(app).get(`/users/${created.body.id}`)).body.role).toBe("CUSTOMER");
+  });
+
+  it("setUserRole promotes and revokes by email, in any case", async () => {
+    const created = await signUp();
+    expect((await setUserRole(created.body.email.toUpperCase(), "ADMIN")).role).toBe("ADMIN");
+    expect((await setUserRole(created.body.email, "CUSTOMER")).role).toBe("CUSTOMER");
+  });
+
+  it("setUserRole 404s for an unknown email", async () => {
+    await expect(setUserRole(`nobody-${randomUUID()}@example.com`, "ADMIN")).rejects.toMatchObject({ status: 404 });
   });
 });
