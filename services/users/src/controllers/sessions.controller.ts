@@ -16,7 +16,7 @@ function bearerToken(req: Request): string {
 export async function create(req: Request, res: Response, next: NextFunction) {
   try {
     const input = createSessionSchema.parse(req.body);
-    const session = await sessionsService.createSession(input);
+    const session = await sessionsService.createSession(input, input.clientIp ?? req.ip ?? "unknown");
     res.status(201).json(session);
   } catch (err) {
     next(err);
