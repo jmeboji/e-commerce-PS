@@ -5,6 +5,8 @@ export class HttpError extends Error {
   constructor(
     public status: number,
     message: string,
+    // Extra response headers, e.g. Retry-After on a 429.
+    public headers: Record<string, string> = {},
   ) {
     super(message);
   }
@@ -27,7 +29,7 @@ export function errorHandler(
   }
 
   if (err instanceof HttpError) {
-    res.status(err.status).json({ error: err.message });
+    res.status(err.status).set(err.headers).json({ error: err.message });
     return;
   }
 

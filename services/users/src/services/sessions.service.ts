@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { prisma } from "../db/prisma.js";
 import { hashPassword, verifyPassword } from "../lib/password.js";
+import { clearLoginAttempts, recordLoginAttempt } from "./login-attempts.service.js";
 import { HttpError } from "../middleware/error-handler.js";
 import type { CreateSessionInput } from "../schemas/session.schema.js";
 
@@ -19,7 +20,10 @@ function hashToken(token: string) {
   return createHash("sha256").update(token).digest("hex");
 }
 
-export async function createSession({ email, password }: CreateSessionInput) {
+export async function createSession({ email, password }: CreateSessionInput, ip: string) {
+  // Before any password work: a refused attempt costs no scrypt.
+  await recordLoginAttempt(email, ip);
+
   const user = await prisma.user.findUnique({
     where: { email },
     omit: { passwordHash: false },
@@ -30,6 +34,7 @@ export async function createSession({ email, password }: CreateSessionInput) {
   if (!user || !ok) {
     throw new HttpError(401, INVALID_CREDENTIALS);
   }
+  await clearLoginAttempts(email);
 
   const token = randomBytes(32).toString("base64url");
   const session = await prisma.session.create({

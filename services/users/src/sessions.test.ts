@@ -20,13 +20,17 @@ beforeEach(async () => {
 afterEach(async () => {
   // Cascades to the user's sessions.
   await prisma.user.delete({ where: { id: userId } }).catch(() => {});
+  await prisma.loginAttempt.deleteMany({ where: { email } });
 });
 
 afterAll(async () => {
   await prisma.$disconnect();
 });
 
-const login = (body: Record<string, unknown>) => request(app).post("/sessions").send(body);
+// A fresh clientIp per login keeps these tests clear of the per-IP login
+// limit, which would otherwise build up across runs from one machine.
+const login = (body: Record<string, unknown>) =>
+  request(app).post("/sessions").send({ clientIp: `test-${randomUUID()}`, ...body });
 const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
 
 describe("POST /sessions", () => {

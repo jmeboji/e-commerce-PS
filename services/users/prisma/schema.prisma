@@ -33,3 +33,18 @@ model Session {
 
   @@index([userId])
 }
+
+// One row per login attempt still inside the rate-limit window (see
+// src/services/login-attempts.service.ts). Not linked to User: attempts on
+// emails with no account are counted too, so the limit doesn't reveal
+// which emails exist.
+model LoginAttempt {
+  id        String   @id @default(uuid())
+  email     String
+  ip        String
+  createdAt DateTime @default(now())
+
+  @@index([email, createdAt])
+  @@index([ip, createdAt])
+  @@index([createdAt])
+}
