@@ -7,7 +7,7 @@ Monorepo for the e-commerce platform, managed with pnpm workspaces.
 ```
 apps/            customer-facing and internal frontends
   web/            storefront
-  admin/          admin dashboard
+  admin/          admin dashboard (Next.js, port 3001, admins only)
   api-gateway/    BFF / routing layer in front of services
 
 services/        backend microservices
@@ -66,6 +66,24 @@ pip install -e ".[dev]"
 cp .env.example .env
 uvicorn src.main:app --reload --port 4007   # the search HTTP API
 python -m src.worker                        # separately: the ProductChanged consumer
+```
+
+### Admin dashboard (`apps/admin`)
+
+A separate Next.js app on port 3001, only for accounts with the `ADMIN` role. It has its own login and its own `admin_session` cookie; a shop login never grants access. Needs the `users` service running.
+
+```bash
+cd apps/admin
+cp .env.local.example .env.local
+pnpm dev                                    # http://localhost:3001
+```
+
+Roles can't be changed through any API. To give an existing account admin access (or take it away):
+
+```bash
+cd services/users
+pnpm make-admin someone@example.com           # grant
+pnpm make-admin someone@example.com --revoke  # revoke
 ```
 
 ## Root scripts
