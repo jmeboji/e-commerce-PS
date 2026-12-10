@@ -32,16 +32,28 @@ export async function createUser(input: { name: string; email: string; password:
   return { ok: true, user: (await res.json()) as UserResponse };
 }
 
-// null means wrong email or password (the service doesn't say which).
-export async function createSession(email: string, password: string): Promise<SessionResponse | null> {
+export type CreateSessionResult =
+  | { ok: true; session: SessionResponse }
+  // Wrong email or password (the service doesn't say which).
+  | { ok: false; reason: "invalid" }
+  // Too many failed attempts; message says how long to wait.
+  | { ok: false; reason: "rate-limited"; message: string };
+
+// clientIp feeds the users service's per-IP login limit: it can't see the
+// shopper's address itself, since this call comes from the web server.
+export async function createSession(email: string, password: string, clientIp?: string): Promise<CreateSessionResult> {
   const res = await fetch(`${env.USERS_URL}/sessions`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email, password }),
+    body: JSON.stringify({ email, password, clientIp }),
   });
-  if (res.status === 401 || res.status === 400) return null;
+  if (res.status === 401 || res.status === 400) return { ok: false, reason: "invalid" };
+  if (res.status === 429) {
+    const { error } = (await res.json()) as { error: string };
+    return { ok: false, reason: "rate-limited", message: error };
+  }
   if (!res.ok) throw new Error(`Users service responded with ${res.status}`);
-  return (await res.json()) as SessionResponse;
+  return { ok: true, session: (await res.json()) as SessionResponse };
 }
 
 // null means the token is unknown, expired or logged out.
