@@ -147,3 +147,36 @@ describe("CRUD happy path", () => {
     });
   });
 });
+
+describe("duplicate SKU", () => {
+  const ids: string[] = [];
+  const newProduct = (sku: string) => ({ name: "Widget", description: "A widget", price: 9.99, sku, stock: 1 });
+
+  afterAll(async () => {
+    await prisma.product.deleteMany({ where: { id: { in: ids } } });
+  });
+
+  it("returns 409 on create, without publishing an event", async () => {
+    const sku = `DUP-${randomUUID()}`;
+    const first = await request(app).post("/products").send(newProduct(sku));
+    ids.push(first.body.id);
+    publishProductChangedMock.mockClear();
+
+    const res = await request(app).post("/products").send(newProduct(sku));
+
+    expect(res.status).toBe(409);
+    expect(res.body.error).toBe("A product with this SKU already exists");
+    expect(publishProductChangedMock).not.toHaveBeenCalled();
+  });
+
+  it("returns 409 when PATCH changes the SKU to a taken one", async () => {
+    const taken = `DUP-${randomUUID()}`;
+    const a = await request(app).post("/products").send(newProduct(taken));
+    const b = await request(app).post("/products").send(newProduct(`DUP-${randomUUID()}`));
+    ids.push(a.body.id, b.body.id);
+
+    const res = await request(app).patch(`/products/${b.body.id}`).send({ sku: taken });
+
+    expect(res.status).toBe(409);
+  });
+});
