@@ -11,4 +11,5 @@ function requireEnv(name: string): string {
 // separate change.)
 export const env = {
   USERS_URL: requireEnv("USERS_URL"),
+  PRODUCTS_URL: requireEnv("PRODUCTS_URL"),
 };

@@ -70,7 +70,7 @@ python -m src.worker                        # separately: the ProductChanged con
 
 ### Admin dashboard (`apps/admin`)
 
-A separate Next.js app on port 3001, only for accounts with the `ADMIN` role. It has its own login and its own `admin_session` cookie; a shop login never grants access. Needs the `users` service running.
+A separate Next.js app on port 3001, only for accounts with the `ADMIN` role. It has its own login and its own `admin_session` cookie; a shop login never grants access. Manages products (add, edit, delete). Needs the `users` and `products` services running.
 
 ```bash
 cd apps/admin

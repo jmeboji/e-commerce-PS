@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { logOut } from "@/app/actions";
 import { getCurrentAdminForDisplay } from "@/lib/auth";
 
@@ -6,8 +7,11 @@ export async function AdminNav() {
   if (!admin) return null;
 
   return (
-    <form action={logOut} className="flex items-center gap-3 text-sm">
-      <span>{admin.email}</span>
+    <form action={logOut} className="flex items-center gap-4 text-sm">
+      <Link href="/products" className="hover:underline">
+        Products
+      </Link>
+      <span className="text-zinc-500">{admin.email}</span>
       <button type="submit" className="hover:underline">
         Log out
       </button>
