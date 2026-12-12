@@ -3,7 +3,7 @@ import { prisma } from "../db/prisma.js";
 import { HttpError } from "../middleware/error-handler.js";
 import { getCartById, clearCart } from "../clients/cart.client.js";
 import { publishOrderCreated } from "../clients/sns.client.js";
-import type { CreateOrderInput } from "../schemas/order.schema.js";
+import type { CreateOrderInput, ListAllOrdersQuery } from "../schemas/order.schema.js";
 
 export async function createOrder(input: CreateOrderInput) {
   const cart = await getCartById(input.cartId);
@@ -65,6 +65,21 @@ export function listOrdersForUser(userId: string) {
     include: { items: true },
     orderBy: { createdAt: "desc" },
   });
+}
+
+// Every order, newest first, for the admin app. Ties on createdAt are
+// broken by id so paging never skips or repeats an order. nextCursor is
+// null on the last page.
+export async function listAllOrders({ limit, cursor }: ListAllOrdersQuery) {
+  const orders = await prisma.order.findMany({
+    include: { items: true },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: limit + 1,
+    ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+  });
+  const hasMore = orders.length > limit;
+  const page = hasMore ? orders.slice(0, limit) : orders;
+  return { orders: page, nextCursor: hasMore ? page[page.length - 1].id : null };
 }
 
 export async function getOrder(id: string) {

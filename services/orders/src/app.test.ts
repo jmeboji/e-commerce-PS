@@ -174,3 +174,64 @@ describe("GET /orders?userId=", () => {
     expect(res.status).toBe(400);
   });
 });
+
+describe("GET /orders/all", () => {
+  const ids: string[] = [];
+
+  afterAll(async () => {
+    await prisma.order.deleteMany({ where: { id: { in: ids } } });
+  });
+
+  it("pages through every order, newest first, without skipping or repeating", async () => {
+    // Five orders in the future, so they're the newest whatever else the
+    // shared dev database holds; two share a timestamp to exercise the
+    // id tie-break.
+    const base = Date.now() + 365 * 86_400_000;
+    const times = [base + 4000, base + 3000, base + 3000, base + 2000, base + 1000];
+    for (const t of times) {
+      const order = await prisma.order.create({ data: { userId: `guest-${randomUUID()}`, total: "1.00", createdAt: new Date(t) } });
+      ids.push(order.id);
+    }
+
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    for (let page = 0; page < 3; page++) {
+      const res = await request(app).get("/orders/all").query({ limit: 2, ...(cursor ? { cursor } : {}) });
+      expect(res.status).toBe(200);
+      expect(res.body.orders.length).toBeLessThanOrEqual(2);
+      seen.push(...res.body.orders.map((o: { id: string }) => o.id));
+      cursor = res.body.nextCursor;
+    }
+
+    const mine = seen.filter((id) => ids.includes(id));
+    expect(mine).toHaveLength(5);
+    expect(new Set(mine).size).toBe(5);
+    const createdAt = await Promise.all(mine.map(async (id) => (await prisma.order.findUniqueOrThrow({ where: { id } })).createdAt.getTime()));
+    expect(createdAt).toEqual([...createdAt].sort((a, b) => b - a));
+  });
+
+  it("includes items", async () => {
+    const order = await prisma.order.create({
+      data: {
+        userId: `guest-${randomUUID()}`,
+        total: "2.00",
+        createdAt: new Date(Date.now() + 400 * 86_400_000),
+        items: { create: [{ productId: randomUUID(), quantity: 2, price: "1.00" }] },
+      },
+    });
+    ids.push(order.id);
+
+    const res = await request(app).get("/orders/all").query({ limit: 1 });
+    expect(res.body.orders[0].id).toBe(order.id);
+    expect(res.body.orders[0].items).toHaveLength(1);
+  });
+
+  it.each([{ limit: 0 }, { limit: 101 }, { cursor: "nope" }])("rejects %j with a 400", async (query) => {
+    const res = await request(app).get("/orders/all").query(query);
+    expect(res.status).toBe(400);
+  });
+
+  it("still refuses GET /orders without a userId", async () => {
+    expect((await request(app).get("/orders")).status).toBe(400);
+  });
+});
