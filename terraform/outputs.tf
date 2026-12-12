@@ -21,3 +21,7 @@ output "recommendations_queue_arn" {
 output "recommendations_queue_url" {
   value = aws_sqs_queue.recommendations_queue.url
 }
+
+output "inventory_product_changed_queue_url" {
+  value = aws_sqs_queue.inventory_product_changed_queue.url
+}

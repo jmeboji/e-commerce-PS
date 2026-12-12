@@ -18,3 +18,41 @@ export const orderCreatedEventSchema = z.object({
 });
 
 export type OrderCreatedEvent = z.infer<typeof orderCreatedEventSchema>;
+
+// ProductChanged, as published by products on the product_changed topic.
+// Only the fields inventory uses: created carries the product's starting
+// stock (initialStock, optional so older events without it still parse);
+// updated is ignored here (stock changes go through PUT /inventory); deleted
+// removes the row. Unknown extra fields are stripped, like recommendations
+// does.
+export const productChangedEventSchema = z.discriminatedUnion("eventType", [
+  z.object({
+    eventType: z.literal("created"),
+    productId: z.string().uuid(),
+    initialStock: z.number().int().nonnegative().optional(),
+  }),
+  z.object({ eventType: z.literal("updated"), productId: z.string().uuid() }),
+  z.object({ eventType: z.literal("deleted"), productId: z.string().uuid() }),
+]);
+
+export type ProductChangedEvent = z.infer<typeof productChangedEventSchema>;
+
+export const MAX_STOCK = 1_000_000;
+
+export const productIdParamSchema = z.object({
+  productId: z.string().uuid(),
+});
+
+// Absolute, not a delta: what the admin sees is what gets stored.
+export const setStockSchema = z.object({
+  stock: z.number().int().nonnegative().max(MAX_STOCK),
+});
+
+// ?productIds=a,b,c for list pages; capped so one request can't ask for
+// the whole table.
+export const listStockQuerySchema = z.object({
+  productIds: z
+    .string()
+    .transform((s) => s.split(",").filter(Boolean))
+    .pipe(z.array(z.string().uuid()).min(1).max(200)),
+});

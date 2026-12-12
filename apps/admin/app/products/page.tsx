@@ -1,12 +1,24 @@
 import Link from "next/link";
+import { listStock } from "@/lib/api/inventory";
 import { listProducts } from "@/lib/api/products";
 import { requireAdmin } from "@/lib/auth";
 import { formatPrice } from "@/lib/format";
+
+// The list still works if inventory is down; the stock column shows "?".
+async function listStockOrNull(productIds: string[]): Promise<Map<string, number> | null> {
+  try {
+    return await listStock(productIds);
+  } catch (err) {
+    console.error("Couldn't load stock for the product list:", err);
+    return null;
+  }
+}
 
 export default async function ProductsPage({ searchParams }: PageProps<"/products">) {
   await requireAdmin();
   const [products, params] = await Promise.all([listProducts(), searchParams]);
   products.sort((a, b) => a.name.localeCompare(b.name));
+  const stock = await listStockOrNull(products.map((p) => p.id));
 
   const notice = params.created ? "Product added." : params.updated ? "Product saved." : params.deleted ? "Product deleted." : null;
 
@@ -46,7 +58,9 @@ export default async function ProductsPage({ searchParams }: PageProps<"/product
                   </td>
                   <td className="py-2 pr-4 font-mono text-xs">{p.sku}</td>
                   <td className="py-2 pr-4 text-right tabular-nums">{formatPrice(p.price)}</td>
-                  <td className="py-2 text-right tabular-nums">{p.stock}</td>
+                  <td className="py-2 text-right tabular-nums">
+                    {stock === null ? "?" : (stock.get(p.id) ?? <span title="No stock record yet">–</span>)}
+                  </td>
                 </tr>
               ))}
             </tbody>

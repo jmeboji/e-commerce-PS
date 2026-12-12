@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { setStock } from "@/lib/api/inventory";
 import { createProduct, deleteProduct, updateProduct, type ProductInput } from "@/lib/api/products";
 import { requireAdmin } from "@/lib/auth";
 
@@ -19,7 +20,7 @@ function readValues(formData: FormData): ProductFormValues {
 // The products service validates too; this gives the admin a message per
 // field instead of a generic "invalid", and keeps price to whole cents
 // (the column is decimal(10,2), which would silently round 9.999).
-function validate(values: ProductFormValues): { input: ProductInput } | { message: string } {
+function validate(values: ProductFormValues): { input: ProductInput; stock: number } | { message: string } {
   if (!values.name) return { message: "Enter a name." };
   if (!values.description) return { message: "Enter a description." };
   if (!/^\d{1,8}(\.\d{1,2})?$/.test(values.price) || Number(values.price) <= 0) {
@@ -35,8 +36,8 @@ function validate(values: ProductFormValues): { input: ProductInput } | { messag
       description: values.description,
       price: Number(values.price),
       sku: values.sku,
-      stock: Number(values.stock),
     },
+    stock: Number(values.stock),
   };
 }
 
@@ -61,12 +62,24 @@ export async function createProductAction(_prev: ProductFormState, formData: For
 
   let result;
   try {
-    result = await createProduct(checked.input);
+    // The starting stock travels with the created event to inventory.
+    result = await createProduct({ ...checked.input, stock: checked.stock });
   } catch (err) {
     console.error("createProduct failed:", err);
     return { message: "Couldn't save the product. Please try again.", values };
   }
   if (!result.ok) return { message: MESSAGES[result.reason], values };
+
+  // The created event will give inventory the same starting stock, but a
+  // moment later; setting it now means the list the admin lands on already
+  // shows it. Inventory's event handling never overwrites an existing row,
+  // so whichever write comes first, the result is the same. If this one
+  // fails, the event still creates the row.
+  try {
+    await setStock(result.product.id, checked.stock);
+  } catch (err) {
+    console.error(`setStock for new product ${result.product.id} failed; the created event will set it:`, err);
+  }
 
   refreshProductPages();
   redirect(`/products?created=${result.product.id}`);
@@ -90,6 +103,16 @@ export async function updateProductAction(
     return { message: "Couldn't save the product. Please try again.", values };
   }
   if (!result.ok) return { message: MESSAGES[result.reason], values };
+
+  // Two services, so two writes. Details first: if stock then fails, say
+  // exactly what was and wasn't saved.
+  try {
+    await setStock(id, checked.stock);
+  } catch (err) {
+    console.error(`setStock ${id} failed:`, err);
+    refreshProductPages(id);
+    return { message: "Saved the product details, but couldn't update stock. Please try saving again.", values };
+  }
 
   refreshProductPages(id);
   redirect(`/products?updated=${id}`);

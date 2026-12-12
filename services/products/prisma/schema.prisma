@@ -14,7 +14,10 @@ model Product {
   description String
   price       Decimal  @db.Decimal(10, 2)
   sku         String   @unique
-  stock       Int
+  // Deprecated (ECOM-30): inventory owns stock. Kept, unread and unwritten,
+  // only until `pnpm backfill-stock` has copied it into inventory; drop it in
+  // a follow-up migration after that.
+  stock       Int      @default(0)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 }

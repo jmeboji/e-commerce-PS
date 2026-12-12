@@ -11,7 +11,7 @@ GARDEN_HOSE_ID = "integration-garden-hose"
 
 def _fake_product(product_id: str, name: str, description: str) -> ProductResponse:
     return ProductResponse(
-        id=product_id, name=name, description=description, price="19.99", sku=product_id, stock=1
+        id=product_id, name=name, description=description, price="19.99", sku=product_id
     )
 
 

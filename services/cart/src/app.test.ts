@@ -85,7 +85,6 @@ describe("POST /carts/:cartId/items", () => {
       description: "A test widget",
       price: "9.99",
       sku: `WIDGET-${randomUUID()}`,
-      stock: 10,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };

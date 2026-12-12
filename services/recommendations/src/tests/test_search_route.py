@@ -26,7 +26,6 @@ def test_search_returns_a_recommendation_over_real_http(db_session, monkeypatch)
         description="Wireless, noise-cancelling, all-day battery",
         price="149.99",
         sku="HEAD-1",
-        stock=5,
     )
     monkeypatch.setattr(
         search_service, "get_product_by_id", AsyncMock(return_value=fake_product)

@@ -38,7 +38,6 @@ async def test_search_returns_llm_generated_answer_and_scored_matches(seeded_pro
         description="Lightweight shoes built for jogging",
         price="59.99",
         sku="SHOE-1",
-        stock=10,
     )
     get_product_mock = AsyncMock(return_value=fake_product)
     generate_answer_mock = AsyncMock(return_value="These shoes are a great match for jogging.")
@@ -65,7 +64,6 @@ async def test_search_returns_matches_with_degraded_answer_when_the_llm_client_r
         description="Lightweight shoes built for jogging",
         price="59.99",
         sku="SHOE-1",
-        stock=10,
     )
     # generate_answer's own contract (see test_llm_client.py) is to never
     # raise — on an LLM failure it returns this fallback string instead of

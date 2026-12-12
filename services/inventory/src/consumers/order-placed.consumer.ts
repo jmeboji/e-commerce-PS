@@ -1,16 +1,8 @@
-import { SQSClient, ReceiveMessageCommand, DeleteMessageCommand, type Message } from "@aws-sdk/client-sqs";
+import { ReceiveMessageCommand, DeleteMessageCommand, type Message } from "@aws-sdk/client-sqs";
+import { sqsClient } from "../clients/sqs.client.js";
 import { env } from "../config/env.js";
 import { orderCreatedEventSchema } from "../schemas/inventory.schema.js";
 import { processOrderCreated } from "../services/inventory.service.js";
-
-const sqsClient = new SQSClient({
-  region: env.AWS_REGION,
-  endpoint: env.AWS_ENDPOINT_URL,
-  credentials: {
-    accessKeyId: "test",
-    secretAccessKey: "test",
-  },
-});
 
 async function handleMessage(message: Message): Promise<boolean> {
   if (!message.MessageId || !message.ReceiptHandle || !message.Body) {
@@ -75,12 +67,4 @@ export async function startOrderPlacedConsumer(signal?: AbortSignal): Promise<vo
   }
 
   console.log("[inventory-worker] stopped");
-}
-
-// AWS SDK v3 clients keep an HTTP keep-alive connection pool open until
-// explicitly destroyed — without this, the Node process never exits on its
-// own after a graceful shutdown (tsx/a process supervisor ends up having to
-// force-kill it instead).
-export function shutdownSqsClient(): void {
-  sqsClient.destroy();
 }
