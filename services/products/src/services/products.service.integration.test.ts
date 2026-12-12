@@ -57,6 +57,7 @@ describe("createProduct (integration, real LocalStack SNS/SQS)", () => {
       productId: product.id,
       name: "Integration Test Widget",
       description: "Published for real, not mocked",
+      initialStock: 5,
     });
 
     await sqsClient.send(

@@ -71,8 +71,9 @@ describe("CRUD happy path", () => {
       description: payload.description,
       price: String(payload.price),
       sku: payload.sku,
-      stock: payload.stock,
     });
+    // Stock belongs to inventory now: not in the response, only in the event.
+    expect(res.body).not.toHaveProperty("stock");
     expect(res.body.id).toEqual(expect.any(String));
     createdId = res.body.id;
 
@@ -82,6 +83,7 @@ describe("CRUD happy path", () => {
       productId: createdId,
       name: payload.name,
       description: payload.description,
+      initialStock: payload.stock,
     });
   });
 
@@ -102,14 +104,14 @@ describe("CRUD happy path", () => {
   });
 
   it("updates the product and publishes an updated event with the full current name/description", async () => {
-    const res = await request(app).patch(`/products/${createdId}`).send({ stock: 42 });
+    const res = await request(app).patch(`/products/${createdId}`).send({ price: 24.5 });
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({
       id: createdId,
-      stock: 42,
+      price: "24.5",
     });
 
-    // The PATCH only touched stock, but the published event must still carry
+    // The PATCH only touched price, but the published event must still carry
     // the product's full current name/description — recommendations needs
     // the complete text to re-embed, not just whatever this request changed.
     expect(publishProductChangedMock).toHaveBeenCalledTimes(1);
@@ -122,7 +124,7 @@ describe("CRUD happy path", () => {
   });
 
   it("returns 404 when updating an unknown id", async () => {
-    const res = await request(app).patch(`/products/${randomUUID()}`).send({ stock: 1 });
+    const res = await request(app).patch(`/products/${randomUUID()}`).send({ price: 1 });
     expect(res.status).toBe(404);
     expect(publishProductChangedMock).not.toHaveBeenCalled();
   });
@@ -178,5 +180,35 @@ describe("duplicate SKU", () => {
     const res = await request(app).patch(`/products/${b.body.id}`).send({ sku: taken });
 
     expect(res.status).toBe(409);
+  });
+});
+
+describe("stock (owned by inventory)", () => {
+  const ids: string[] = [];
+
+  afterAll(async () => {
+    await prisma.product.deleteMany({ where: { id: { in: ids } } });
+  });
+
+  it("a create without stock starts inventory at 0", async () => {
+    const res = await request(app)
+      .post("/products")
+      .send({ name: "Widget", description: "A widget", price: 1, sku: `NOSTOCK-${randomUUID()}` });
+    ids.push(res.body.id);
+
+    expect(res.status).toBe(201);
+    expect(publishProductChangedMock).toHaveBeenCalledWith(expect.objectContaining({ eventType: "created", initialStock: 0 }));
+  });
+
+  it("PATCH refuses stock and says where it lives", async () => {
+    const created = await request(app)
+      .post("/products")
+      .send({ name: "Widget", description: "A widget", price: 1, sku: `PATCHSTOCK-${randomUUID()}` });
+    ids.push(created.body.id);
+
+    const res = await request(app).patch(`/products/${created.body.id}`).send({ stock: 5 });
+
+    expect(res.status).toBe(400);
+    expect(JSON.stringify(res.body.details)).toContain("managed by the inventory service");
   });
 });

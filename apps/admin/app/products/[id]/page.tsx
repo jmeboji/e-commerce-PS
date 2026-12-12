@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { DeleteProduct } from "@/components/delete-product";
 import { ProductForm } from "@/components/product-form";
+import { getStock } from "@/lib/api/inventory";
 import { getProduct } from "@/lib/api/products";
 import { requireAdmin } from "@/lib/auth";
 import { deleteProductAction, updateProductAction } from "../actions";
@@ -8,7 +9,7 @@ import { deleteProductAction, updateProductAction } from "../actions";
 export default async function EditProductPage({ params }: PageProps<"/products/[id]">) {
   await requireAdmin();
   const { id } = await params;
-  const product = await getProduct(id);
+  const [product, stock] = await Promise.all([getProduct(id), getStock(id)]);
   if (!product) notFound();
 
   return (
@@ -21,7 +22,7 @@ export default async function EditProductPage({ params }: PageProps<"/products/[
           description: product.description,
           price: product.price,
           sku: product.sku,
-          stock: String(product.stock),
+          stock: String(stock),
         }}
         submitLabel="Save changes"
       />

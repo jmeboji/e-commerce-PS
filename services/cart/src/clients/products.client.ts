@@ -6,7 +6,6 @@ export interface ProductResponse {
   description: string;
   price: string;
   sku: string;
-  stock: number;
   createdAt: string;
   updatedAt: string;
 }

@@ -26,20 +26,22 @@ export async function getProduct(id: string) {
   return product;
 }
 
-export async function createProduct(input: CreateProductInput) {
+export async function createProduct({ stock, ...input }: CreateProductInput) {
   const product = await prisma.product.create({ data: input }).catch(rethrowDuplicateSku);
   await publishProductChanged({
     eventType: "created",
     productId: product.id,
     name: product.name,
     description: product.description,
+    initialStock: stock ?? 0,
   });
   return product;
 }
 
 export async function updateProduct(id: string, input: UpdateProductInput) {
   await getProduct(id);
-  const product = await prisma.product.update({ where: { id }, data: input }).catch(rethrowDuplicateSku);
+  const { stock: _stock, ...fields } = input; // never set; the schema rejects it
+  const product = await prisma.product.update({ where: { id }, data: fields }).catch(rethrowDuplicateSku);
   // Always publish the full current name/description, not just the fields
   // this particular PATCH touched — recommendations needs the complete text
   // to re-embed, not a delta.
