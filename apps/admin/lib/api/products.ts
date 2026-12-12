@@ -8,17 +8,18 @@ export interface ProductResponse {
   description: string;
   price: string;
   sku: string;
-  stock: number;
   createdAt: string;
   updatedAt: string;
 }
 
+// Stock isn't a product field (ECOM-30: inventory owns it). On create,
+// stock is the starting level, handed on to inventory; edits go to
+// lib/api/inventory.ts.
 export interface ProductInput {
   name: string;
   description: string;
   price: number;
   sku: string;
-  stock: number;
 }
 
 export type WriteResult =
@@ -39,7 +40,7 @@ export async function getProduct(id: string): Promise<ProductResponse | null> {
   return (await res.json()) as ProductResponse;
 }
 
-async function write(url: string, method: "POST" | "PATCH", input: ProductInput): Promise<WriteResult> {
+async function write(url: string, method: "POST" | "PATCH", input: ProductInput & { stock?: number }): Promise<WriteResult> {
   const res = await fetch(url, {
     method,
     headers: { "Content-Type": "application/json" },
@@ -52,7 +53,7 @@ async function write(url: string, method: "POST" | "PATCH", input: ProductInput)
   return { ok: true, product: (await res.json()) as ProductResponse };
 }
 
-export function createProduct(input: ProductInput): Promise<WriteResult> {
+export function createProduct(input: ProductInput & { stock: number }): Promise<WriteResult> {
   return write(`${env.PRODUCTS_URL}/products`, "POST", input);
 }
 
