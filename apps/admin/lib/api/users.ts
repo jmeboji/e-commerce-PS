@@ -57,3 +57,11 @@ export async function deleteSession(token: string): Promise<void> {
   });
   if (!res.ok && res.status !== 401) throw new Error(`Users service responded with ${res.status}`);
 }
+
+// null for an unknown (e.g. deleted) or malformed id.
+export async function getUser(id: string): Promise<UserResponse | null> {
+  const res = await fetch(`${env.USERS_URL}/users/${id}`, { cache: "no-store" });
+  if (res.status === 404 || res.status === 400) return null;
+  if (!res.ok) throw new Error(`Users service responded with ${res.status}`);
+  return (await res.json()) as UserResponse;
+}
