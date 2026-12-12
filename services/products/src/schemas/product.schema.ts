@@ -1,14 +1,28 @@
 import { z } from "zod";
 
-export const createProductSchema = z.object({
+const productFields = {
   name: z.string().min(1),
   description: z.string().min(1),
   price: z.number().positive(),
   sku: z.string().min(1),
-  stock: z.number().int().nonnegative(),
+};
+
+// Stock is owned by the inventory service (ECOM-30). On create, stock is
+// only the starting level: it's handed to inventory in the created event,
+// not stored here.
+export const createProductSchema = z.object({
+  ...productFields,
+  stock: z.number().int().nonnegative().max(1_000_000).optional(),
 });
 
-export const updateProductSchema = createProductSchema.partial();
+// Rejecting stock outright, rather than silently dropping it, tells any
+// caller still sending it where stock lives now.
+export const updateProductSchema = z
+  .object(productFields)
+  .partial()
+  .extend({
+    stock: z.never({ error: "Stock is managed by the inventory service: PUT /inventory/:productId" }).optional(),
+  });
 
 export const productIdParamSchema = z.object({
   id: z.string().uuid(),
@@ -27,8 +41,11 @@ const productChangedFieldsSchema = z.object({
   description: z.string(),
 });
 
+// initialStock is for inventory, which creates the product's stock row
+// from it; recommendations ignores it.
 export const productCreatedEventSchema = productChangedFieldsSchema.extend({
   eventType: z.literal("created"),
+  initialStock: z.number().int().nonnegative().optional(),
 });
 
 export const productUpdatedEventSchema = productChangedFieldsSchema.extend({

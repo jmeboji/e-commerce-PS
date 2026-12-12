@@ -17,7 +17,6 @@ function fakeProduct(overrides: Partial<ProductResponse> = {}): ProductResponse 
     description: "A test widget",
     price: "10.00",
     sku: `WIDGET-${randomUUID()}`,
-    stock: 100,
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
     ...overrides,

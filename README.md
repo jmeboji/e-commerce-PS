@@ -70,7 +70,7 @@ python -m src.worker                        # separately: the ProductChanged con
 
 ### Admin dashboard (`apps/admin`)
 
-A separate Next.js app on port 3001, only for accounts with the `ADMIN` role. It has its own login and its own `admin_session` cookie; a shop login never grants access. Manages products (add, edit, delete). Needs the `users` and `products` services running.
+A separate Next.js app on port 3001, only for accounts with the `ADMIN` role. It has its own login and its own `admin_session` cookie; a shop login never grants access. Manages products (add, edit, delete) and their stock. Needs the `users`, `products` and `inventory` services running.
 
 ```bash
 cd apps/admin
@@ -85,6 +85,19 @@ cd services/users
 pnpm make-admin someone@example.com           # grant
 pnpm make-admin someone@example.com --revoke  # revoke
 ```
+
+### Stock
+
+The `inventory` service owns stock (ECOM-30): the shop and admin app read and set it through inventory's HTTP API (`pnpm dev`, port 4005), and its worker (`pnpm worker:dev`) creates a product's stock row when the product is created and decrements stock when an order is placed. `products` no longer stores stock.
+
+**One-time step on an existing database** (anywhere set up before ECOM-30): copy the old `products.stock` values into inventory, with the inventory worker running (or start it afterwards; the events wait in its queue):
+
+```bash
+cd services/products
+pnpm backfill-stock
+```
+
+It's safe to run more than once: inventory only creates stock rows that don't exist yet.
 
 ## Root scripts
 

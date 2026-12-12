@@ -17,7 +17,6 @@ class ProductResponse(BaseModel):
     description: str
     price: str
     sku: str
-    stock: int
 
 
 class ProductsUnavailableError(RuntimeError):

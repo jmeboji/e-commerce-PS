@@ -72,7 +72,6 @@ async def test_get_product_by_id_returns_the_parsed_product_on_success(monkeypat
         "description": "Wireless, noise-cancelling",
         "price": "149.99",
         "sku": "HEAD-1",
-        "stock": 5,
     }
     res = MagicMock(status_code=200)
     res.json.return_value = payload
