@@ -29,3 +29,11 @@ resource "aws_sns_topic_subscription" "recommendations" {
 
   raw_message_delivery = true
 }
+
+resource "aws_sns_topic_subscription" "inventory_product_changed" {
+  topic_arn = aws_sns_topic.product_changed.arn
+  protocol  = "sqs"
+  endpoint  = aws_sqs_queue.inventory_product_changed_queue.arn
+
+  raw_message_delivery = true
+}

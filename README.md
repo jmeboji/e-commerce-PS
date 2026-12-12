@@ -15,7 +15,7 @@ services/        backend microservices
   products/       product catalog — implemented
   cart/           shopping cart, calls products over HTTP — implemented
   orders/         checkout: calls cart over HTTP, publishes OrderCreated via SNS — implemented
-  inventory/      consumes OrderCreated over SQS, decrements stock — implemented
+  inventory/      owns stock: HTTP API (port 4005), consumes OrderCreated (decrements) and ProductChanged (creates/removes rows) — implemented
   notifications/  consumes OrderCreated over SQS, records order receipts — implemented
   recommendations/ semantic product search (Python/FastAPI + pgvector), consumes ProductChanged over SQS — implemented
 
@@ -136,10 +136,12 @@ LocalStack emulates SQS/SNS on `http://localhost:4566`. Resources are provisione
 | SNS Topic | `local-products-product-changed-topic` | Published to by `products` on create/update/delete |
 | SQS Queue | `local-recommendations-product-changed-queue` | Consumed by `recommendations` to keep embeddings in sync |
 | SQS Queue (DLQ) | `local-recommendations-product-changed-dlq` | Failed embedding upserts/deletes (after 3 receives) |
+| SQS Queue | `local-inventory-product-changed-queue` | Consumed by `inventory` to create/remove a product's stock row |
+| SQS Queue (DLQ) | `local-inventory-product-changed-dlq` | Failed stock row creates/removes (after 3 receives) |
 
 `local-orders-order-placed-topic` fans out to both the inventory and email queues with raw message delivery enabled (consumers get the plain event JSON, not an SNS-wrapped envelope). `orders` publishes; `inventory` and `notifications` each run a worker (`pnpm worker:dev`) that long-polls its own queue.
 
-`local-products-product-changed-topic` fans out to a single queue the same way. `products` publishes on every create/update/delete; `recommendations` runs a Python consumer (`python -m src.worker` — this service isn't Node, so no `pnpm worker:dev`) that keeps `product_embeddings` in sync in real time. `scripts/ingest_products.py` is a separate backfill/recovery tool for seeding or repairing the embedding index, not part of this real-time flow — see its own docstring.
+`local-products-product-changed-topic` fans out to two queues the same way. `products` publishes on every create/update/delete. `inventory`'s worker creates a stock row on `created` (with the product's `initialStock`, never overwriting an existing row) and removes it on `deleted`. `recommendations` runs a Python consumer (`python -m src.worker` — this service isn't Node, so no `pnpm worker:dev`) that keeps `product_embeddings` in sync in real time. `scripts/ingest_products.py` is a separate backfill/recovery tool for seeding or repairing the embedding index, not part of this real-time flow — see its own docstring.
 
 **`OrderCreated` payload** (published by `services/orders/src/clients/sns.client.ts`):
 
@@ -155,12 +157,13 @@ LocalStack emulates SQS/SNS on `http://localhost:4566`. Resources are provisione
 **`ProductChanged` payload** (published by `services/products/src/clients/sns.client.ts`) — a discriminated union on `eventType`; `name`/`description` only appear on `created`/`updated` (that's what gets embedded), since removing an embedding only needs `productId`:
 
 ```json
-// created / updated
+// created / updated (initialStock only on created, for inventory)
 {
   "eventType": "created",
   "productId": "uuid",
   "name": "string",
-  "description": "string"
+  "description": "string",
+  "initialStock": 25
 }
 
 // deleted
