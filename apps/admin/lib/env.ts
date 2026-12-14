@@ -13,4 +13,5 @@ export const env = {
   USERS_URL: requireEnv("USERS_URL"),
   PRODUCTS_URL: requireEnv("PRODUCTS_URL"),
   INVENTORY_URL: requireEnv("INVENTORY_URL"),
+  ORDERS_URL: requireEnv("ORDERS_URL"),
 };

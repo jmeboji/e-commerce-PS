@@ -14,9 +14,20 @@ export const orderIdParamSchema = z.object({
   id: z.string().uuid(),
 });
 
-// userId is required: there's deliberately no "list every order".
+// userId is required: GET /orders is what the shop calls, so it can't list
+// every order by accident. Listing everyone's orders is GET /orders/all,
+// for the admin app only.
 export const listOrdersQuerySchema = z.object({
   userId: z.string().min(1),
 });
+
+// GET /orders/all: newest first, a page at a time. cursor is the id of the
+// last order on the previous page.
+export const listAllOrdersQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  cursor: z.string().uuid().optional(),
+});
+
+export type ListAllOrdersQuery = z.infer<typeof listAllOrdersQuerySchema>;
 
 export type CreateOrderInput = z.infer<typeof createOrderSchema>;

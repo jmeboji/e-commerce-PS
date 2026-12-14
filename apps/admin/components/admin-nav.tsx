@@ -11,6 +11,12 @@ export async function AdminNav() {
       <Link href="/products" className="hover:underline">
         Products
       </Link>
+      <Link href="/orders" className="hover:underline">
+        Orders
+      </Link>
+      <Link href="/stock" className="hover:underline">
+        Stock
+      </Link>
       <span className="text-zinc-500">{admin.email}</span>
       <button type="submit" className="hover:underline">
         Log out
