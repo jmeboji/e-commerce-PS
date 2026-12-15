@@ -19,6 +19,22 @@ export const orderCreatedEventSchema = z.object({
 
 export type OrderCreatedEvent = z.infer<typeof orderCreatedEventSchema>;
 
+// Inventory's answer to an OrderCreated, published on the stock_result
+// topic (ECOM-31). available is 0 for a product with no stock record.
+export const shortageSchema = z.object({
+  productId: z.string().uuid(),
+  requested: z.number().int().positive(),
+  available: z.number().int().nonnegative(),
+});
+
+export const stockResultEventSchema = z.discriminatedUnion("eventType", [
+  z.object({ eventType: z.literal("reserved"), orderId: z.string().uuid() }),
+  z.object({ eventType: z.literal("rejected"), orderId: z.string().uuid(), shortages: z.array(shortageSchema).min(1) }),
+]);
+
+export type Shortage = z.infer<typeof shortageSchema>;
+export type StockResultEvent = z.infer<typeof stockResultEventSchema>;
+
 // ProductChanged, as published by products on the product_changed topic.
 // Only the fields inventory uses: created carries the product's starting
 // stock (initialStock, optional so older events without it still parse);

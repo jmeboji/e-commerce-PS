@@ -9,6 +9,7 @@ const envSchema = z.object({
   AWS_ENDPOINT_URL: z.string().url().default("http://localhost:4566"),
   INVENTORY_QUEUE_URL: z.string().min(1, "INVENTORY_QUEUE_URL is required"),
   PRODUCT_CHANGED_QUEUE_URL: z.string().min(1, "PRODUCT_CHANGED_QUEUE_URL is required"),
+  STOCK_RESULT_TOPIC_ARN: z.string().min(1, "STOCK_RESULT_TOPIC_ARN is required"),
 });
 
 export const env = envSchema.parse(process.env);

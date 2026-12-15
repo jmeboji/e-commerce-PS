@@ -2,6 +2,7 @@ import { ReceiveMessageCommand, DeleteMessageCommand, type Message } from "@aws-
 import { sqsClient } from "../clients/sqs.client.js";
 import { env } from "../config/env.js";
 import { orderCreatedEventSchema } from "../schemas/inventory.schema.js";
+import { publishStockResult } from "../clients/sns.client.js";
 import { processOrderCreated } from "../services/inventory.service.js";
 
 async function handleMessage(message: Message): Promise<boolean> {
@@ -12,7 +13,11 @@ async function handleMessage(message: Message): Promise<boolean> {
 
   try {
     const event = orderCreatedEventSchema.parse(JSON.parse(message.Body));
-    await processOrderCreated(message.MessageId, event);
+    const result = await processOrderCreated(event);
+    // Announce before deleting: if this publish fails, the message stays on
+    // the queue, and its redelivery re-announces the stored outcome
+    // without touching stock again.
+    await publishStockResult(result);
 
     await sqsClient.send(
       new DeleteMessageCommand({

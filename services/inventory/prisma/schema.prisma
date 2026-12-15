@@ -21,3 +21,21 @@ model ProcessedMessage {
   messageId   String   @unique
   processedAt DateTime @default(now())
 }
+
+enum ReservationStatus {
+  RESERVED
+  REJECTED
+}
+
+// The outcome of one order (ECOM-31). Written in the same transaction as
+// the stock decrements, so it's exactly what happened; also how a repeat
+// delivery of the same order is recognised and its outcome re-announced
+// rather than reprocessed.
+model StockReservation {
+  orderId   String            @id
+  status    ReservationStatus
+  // REJECTED only: [{ productId, requested, available }] for each product
+  // that couldn't be covered.
+  shortages Json?
+  createdAt DateTime          @default(now())
+}

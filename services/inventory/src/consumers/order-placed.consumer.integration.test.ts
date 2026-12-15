@@ -1,12 +1,18 @@
 import "dotenv/config";
 import { randomUUID } from "node:crypto";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { SNSClient, PublishCommand } from "@aws-sdk/client-sns";
-import { SQSClient, PurgeQueueCommand, ReceiveMessageCommand } from "@aws-sdk/client-sqs";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { SNSClient, PublishCommand, SubscribeCommand, UnsubscribeCommand } from "@aws-sdk/client-sns";
+import {
+  SQSClient,
+  CreateQueueCommand,
+  DeleteQueueCommand,
+  GetQueueAttributesCommand,
+  ReceiveMessageCommand,
+} from "@aws-sdk/client-sqs";
 import { prisma } from "../db/prisma.js";
 import { env } from "../config/env.js";
 import { pollOnce } from "./order-placed.consumer.js";
-import type { OrderCreatedEvent } from "../schemas/inventory.schema.js";
+import type { OrderCreatedEvent, StockResultEvent } from "../schemas/inventory.schema.js";
 
 const snsClient = new SNSClient({
   region: "us-east-1",
@@ -23,110 +29,117 @@ const sqsClient = new SQSClient({
 // Same topic ARN orders publishes to — bypassing orders entirely and
 // publishing directly is sufficient here, since orders.service.integration.test.ts
 // already proves the orders -> SNS -> SQS leg independently. This test's job
-// is proving the other half: SQS -> inventory's poller -> DB.
-const TOPIC_ARN = "arn:aws:sns:us-east-1:000000000000:local-orders-order-placed-topic";
+// is proving the other half: SQS -> inventory's poller -> DB -> stock result.
+const ORDER_TOPIC_ARN = "arn:aws:sns:us-east-1:000000000000:local-orders-order-placed-topic";
 
-async function publishOrderCreated(event: OrderCreatedEvent): Promise<void> {
-  await snsClient.send(
-    new PublishCommand({ TopicArn: TOPIC_ARN, Message: JSON.stringify(event) }),
+const publishOrderCreated = (event: OrderCreatedEvent) =>
+  snsClient.send(new PublishCommand({ TopicArn: ORDER_TOPIC_ARN, Message: JSON.stringify(event) }));
+
+// A throwaway queue subscribed to the stock-result topic, so the test can
+// read what inventory announced.
+let resultQueueUrl: string;
+let subscriptionArn: string | undefined;
+
+async function nextResult(orderId: string): Promise<StockResultEvent> {
+  for (let i = 0; i < 10; i++) {
+    const received = await sqsClient.send(
+      new ReceiveMessageCommand({ QueueUrl: resultQueueUrl, WaitTimeSeconds: 1, MaxNumberOfMessages: 10 }),
+    );
+    for (const message of received.Messages ?? []) {
+      const event = JSON.parse(message.Body!) as StockResultEvent;
+      if (event.orderId === orderId) return event;
+    }
+  }
+  throw new Error(`No stock result announced for order ${orderId}`);
+}
+
+async function queueDepth() {
+  const { Attributes } = await sqsClient.send(
+    new GetQueueAttributesCommand({ QueueUrl: env.INVENTORY_QUEUE_URL, AttributeNames: ["ApproximateNumberOfMessages"] }),
   );
+  return Number(Attributes?.ApproximateNumberOfMessages ?? 0);
 }
 
 describe("order-placed consumer (integration, real LocalStack SNS/SQS)", () => {
-  let productId: string;
-  let processedMessageIds: string[] = [];
+  const productIds: string[] = [];
+  const orderIds: string[] = [];
 
   beforeAll(async () => {
-    await sqsClient.send(new PurgeQueueCommand({ QueueUrl: env.INVENTORY_QUEUE_URL })).catch(() => {});
-  });
+    // pollOnce() processes whatever is on the queue. Real pending orders
+    // there would be consumed (and stock decremented) by this test, so
+    // refuse to run rather than purge them.
+    const depth = await queueDepth();
+    if (depth > 0) {
+      throw new Error(`${env.INVENTORY_QUEUE_URL} has ${depth} message(s); not running so they aren't consumed`);
+    }
 
-  afterEach(async () => {
-    if (productId) {
-      await prisma.inventory.deleteMany({ where: { productId } });
-    }
-    if (processedMessageIds.length > 0) {
-      await prisma.processedMessage.deleteMany({ where: { messageId: { in: processedMessageIds } } });
-      processedMessageIds = [];
-    }
+    const queue = await sqsClient.send(new CreateQueueCommand({ QueueName: `test-stock-results-${randomUUID()}` }));
+    resultQueueUrl = queue.QueueUrl!;
+    const { Attributes } = await sqsClient.send(
+      new GetQueueAttributesCommand({ QueueUrl: resultQueueUrl, AttributeNames: ["QueueArn"] }),
+    );
+    const subscription = await snsClient.send(
+      new SubscribeCommand({
+        TopicArn: env.STOCK_RESULT_TOPIC_ARN,
+        Protocol: "sqs",
+        Endpoint: Attributes!.QueueArn,
+        Attributes: { RawMessageDelivery: "true" },
+      }),
+    );
+    subscriptionArn = subscription.SubscriptionArn;
   });
 
   afterAll(async () => {
+    if (subscriptionArn) await snsClient.send(new UnsubscribeCommand({ SubscriptionArn: subscriptionArn }));
+    if (resultQueueUrl) await sqsClient.send(new DeleteQueueCommand({ QueueUrl: resultQueueUrl }));
+    await prisma.inventory.deleteMany({ where: { productId: { in: productIds } } });
+    await prisma.stockReservation.deleteMany({ where: { orderId: { in: orderIds } } });
     await prisma.$disconnect();
   });
 
-  it("receives a real published message, decrements stock, and deletes the message from the queue", async () => {
-    productId = randomUUID();
+  it("reserves a real published order, announces reserved, and deletes the message", async () => {
+    const productId = randomUUID();
+    productIds.push(productId);
     await prisma.inventory.create({ data: { productId, stock: 10 } });
-
     const event: OrderCreatedEvent = {
       orderId: randomUUID(),
       userId: randomUUID(),
       total: "20.00",
       items: [{ productId, quantity: 4, price: "5.00" }],
     };
+    orderIds.push(event.orderId);
 
     await publishOrderCreated(event);
-
-    // Give LocalStack a moment to actually deliver SNS -> SQS before polling.
     await new Promise((resolve) => setTimeout(resolve, 500));
 
-    processedMessageIds = await pollOnce();
-    expect(processedMessageIds).toHaveLength(1);
+    expect(await pollOnce()).toHaveLength(1);
+    expect((await prisma.inventory.findUnique({ where: { productId } }))?.stock).toBe(6);
+    expect(await nextResult(event.orderId)).toEqual({ eventType: "reserved", orderId: event.orderId });
+    expect(await queueDepth()).toBe(0);
+  }, 30000);
 
-    const inventory = await prisma.inventory.findUnique({ where: { productId } });
-    expect(inventory?.stock).toBe(6);
-
-    const processedRow = await prisma.processedMessage.findUnique({
-      where: { messageId: processedMessageIds[0] },
-    });
-    expect(processedRow).not.toBeNull();
-
-    // Confirm the message is actually gone from the queue, not just that
-    // handleMessage() returned true — proves DeleteMessageCommand really ran.
-    const remaining = await sqsClient.send(
-      new ReceiveMessageCommand({ QueueUrl: env.INVENTORY_QUEUE_URL, WaitTimeSeconds: 2 }),
-    );
-    expect(remaining.Messages ?? []).toHaveLength(0);
-  }, 15000);
-
-  it("leaves a message that fails processing on the queue for redelivery, rather than deleting it", async () => {
-    // No Inventory row created for this productId — every attempt to
-    // process it will throw, which is exactly the failure path this test
-    // needs to exercise.
-    const missingProductId = randomUUID();
+  it("rejects an order it can't cover, announces rejected with the shortage, and deletes the message (no DLQ)", async () => {
+    const productId = randomUUID();
+    productIds.push(productId);
+    await prisma.inventory.create({ data: { productId, stock: 1 } });
     const event: OrderCreatedEvent = {
       orderId: randomUUID(),
       userId: randomUUID(),
-      total: "5.00",
-      items: [{ productId: missingProductId, quantity: 1, price: "5.00" }],
+      total: "10.00",
+      items: [{ productId, quantity: 2, price: "5.00" }],
     };
+    orderIds.push(event.orderId);
 
     await publishOrderCreated(event);
     await new Promise((resolve) => setTimeout(resolve, 500));
 
-    processedMessageIds = await pollOnce();
-    // handleMessage caught the error internally and returned false, so
-    // pollOnce's success list should not include this message.
-    expect(processedMessageIds).toHaveLength(0);
-
-    // The message must still be sitting on the queue (or in-flight under its
-    // visibility timeout) rather than deleted, so SQS can redeliver it.
-    // ReceiveMessageCommand won't return it again immediately if it's still
-    // within its own visibility timeout from the pollOnce() call above, so
-    // this assertion only reliably proves "not deleted" via a queue depth
-    // check rather than a second receive.
-    const attributes = await sqsClient.send(
-      new ReceiveMessageCommand({
-        QueueUrl: env.INVENTORY_QUEUE_URL,
-        WaitTimeSeconds: 1,
-        AttributeNames: ["ApproximateNumberOfMessages"],
-      }),
-    );
-    // Weak assertion by design — see comment above. A stronger version would
-    // require manipulating VisibilityTimeout down to ~0 for this test alone,
-    // which risks flakiness against a shared LocalStack queue. Documenting
-    // this as a known test-coverage limitation rather than overfitting the
-    // test to prove more than it safely can.
-    expect(attributes).toBeDefined();
-  }, 15000);
+    expect(await pollOnce()).toHaveLength(1);
+    expect((await prisma.inventory.findUnique({ where: { productId } }))?.stock).toBe(1);
+    expect(await nextResult(event.orderId)).toEqual({
+      eventType: "rejected",
+      orderId: event.orderId,
+      shortages: [{ productId, requested: 2, available: 1 }],
+    });
+    expect(await queueDepth()).toBe(0);
+  }, 30000);
 });
