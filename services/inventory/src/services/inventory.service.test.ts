@@ -5,63 +5,54 @@ import { prisma } from "../db/prisma.js";
 import { processOrderCreated } from "./inventory.service.js";
 import type { OrderCreatedEvent } from "../schemas/inventory.schema.js";
 
-function fakeEvent(overrides: Partial<OrderCreatedEvent> = {}): OrderCreatedEvent {
-  return {
-    orderId: randomUUID(),
-    userId: randomUUID(),
-    total: "0.00",
-    items: [],
-    ...overrides,
-  };
-}
-
 describe("processOrderCreated", () => {
   let productIds: string[];
-  let messageIds: string[];
+  let orderIds: string[];
+
+  function fakeEvent(overrides: Partial<OrderCreatedEvent> = {}): OrderCreatedEvent {
+    const event = { orderId: randomUUID(), userId: randomUUID(), total: "0.00", items: [], ...overrides };
+    orderIds.push(event.orderId);
+    return event;
+  }
+  async function product(stock: number | null) {
+    const productId = randomUUID();
+    productIds.push(productId);
+    if (stock !== null) await prisma.inventory.create({ data: { productId, stock } });
+    return productId;
+  }
+  const stockOf = async (productId: string) => (await prisma.inventory.findUnique({ where: { productId } }))?.stock;
+  const reservation = (orderId: string) => prisma.stockReservation.findUnique({ where: { orderId } });
 
   beforeEach(() => {
     productIds = [];
-    messageIds = [];
+    orderIds = [];
   });
 
   afterEach(async () => {
     await prisma.inventory.deleteMany({ where: { productId: { in: productIds } } });
-    await prisma.processedMessage.deleteMany({ where: { messageId: { in: messageIds } } });
+    await prisma.stockReservation.deleteMany({ where: { orderId: { in: orderIds } } });
   });
 
   afterAll(async () => {
     await prisma.$disconnect();
   });
 
-  it("decrements stock for a single item", async () => {
-    const productId = randomUUID();
-    productIds.push(productId);
-    await prisma.inventory.create({ data: { productId, stock: 10 } });
+  it("reserves a single item: decrements stock and records RESERVED", async () => {
+    const productId = await product(10);
+    const event = fakeEvent({ items: [{ productId, quantity: 3, price: "10.00" }] });
 
-    const messageId = randomUUID();
-    messageIds.push(messageId);
+    const result = await processOrderCreated(event);
 
-    await processOrderCreated(
-      messageId,
-      fakeEvent({ items: [{ productId, quantity: 3, price: "10.00" }] }),
-    );
-
-    const inventory = await prisma.inventory.findUnique({ where: { productId } });
-    expect(inventory?.stock).toBe(7);
+    expect(result).toEqual({ eventType: "reserved", orderId: event.orderId });
+    expect(await stockOf(productId)).toBe(7);
+    expect((await reservation(event.orderId))?.status).toBe("RESERVED");
   });
 
-  it("decrements stock for multiple items in one event", async () => {
-    const productA = randomUUID();
-    const productB = randomUUID();
-    productIds.push(productA, productB);
-    await prisma.inventory.create({ data: { productId: productA, stock: 10 } });
-    await prisma.inventory.create({ data: { productId: productB, stock: 5 } });
-
-    const messageId = randomUUID();
-    messageIds.push(messageId);
+  it("reserves multiple items in one event", async () => {
+    const productA = await product(10);
+    const productB = await product(5);
 
     await processOrderCreated(
-      messageId,
       fakeEvent({
         items: [
           { productId: productA, quantity: 4, price: "1.00" },
@@ -70,183 +61,127 @@ describe("processOrderCreated", () => {
       }),
     );
 
-    const invA = await prisma.inventory.findUnique({ where: { productId: productA } });
-    const invB = await prisma.inventory.findUnique({ where: { productId: productB } });
-    expect(invA?.stock).toBe(6);
-    expect(invB?.stock).toBe(3);
+    expect(await stockOf(productA)).toBe(6);
+    expect(await stockOf(productB)).toBe(3);
   });
 
-  it("is idempotent: a repeat call with the same messageId is a no-op", async () => {
-    const productId = randomUUID();
-    productIds.push(productId);
-    await prisma.inventory.create({ data: { productId, stock: 10 } });
-
-    const messageId = randomUUID();
-    messageIds.push(messageId);
+  it("is idempotent per order: a repeat returns the same outcome without decrementing again", async () => {
+    const productId = await product(10);
     const event = fakeEvent({ items: [{ productId, quantity: 3, price: "10.00" }] });
 
-    await processOrderCreated(messageId, event);
-    await processOrderCreated(messageId, event);
+    const first = await processOrderCreated(event);
+    const second = await processOrderCreated(event);
 
-    const inventory = await prisma.inventory.findUnique({ where: { productId } });
-    expect(inventory?.stock).toBe(7);
-
-    const processedCount = await prisma.processedMessage.count({ where: { messageId } });
-    expect(processedCount).toBe(1);
+    expect(second).toEqual(first);
+    expect(await stockOf(productId)).toBe(7);
   });
 
-  it("throws a clear error when the product has no inventory record at all", async () => {
-    const productMissing = randomUUID();
-    productIds.push(productMissing);
-    // productMissing intentionally has no Inventory row.
+  it("rejects, without throwing, when the product has no stock record at all", async () => {
+    const missing = await product(null);
+    const event = fakeEvent({ items: [{ productId: missing, quantity: 1, price: "1.00" }] });
 
-    const orderId = randomUUID();
-    const messageId = randomUUID();
-    messageIds.push(messageId);
+    const result = await processOrderCreated(event);
 
-    await expect(
-      processOrderCreated(
-        messageId,
-        fakeEvent({ orderId, items: [{ productId: productMissing, quantity: 1, price: "1.00" }] }),
-      ),
-    ).rejects.toThrow(
-      `Cannot process order ${orderId}: insufficient stock or missing product(s) ${productMissing} (no inventory record)`,
+    expect(result).toEqual({
+      eventType: "rejected",
+      orderId: event.orderId,
+      shortages: [{ productId: missing, requested: 1, available: 0 }],
+    });
+    expect((await reservation(event.orderId))?.status).toBe("REJECTED");
+  });
+
+  it("rejects and decrements nothing if any product is short, even when others in the order are fine", async () => {
+    const fine = await product(10);
+    const missing = await product(null);
+
+    const result = await processOrderCreated(
+      fakeEvent({
+        items: [
+          { productId: fine, quantity: 5, price: "1.00" },
+          { productId: missing, quantity: 1, price: "1.00" },
+        ],
+      }),
     );
 
-    const processedCount = await prisma.processedMessage.count({ where: { messageId } });
-    expect(processedCount).toBe(0);
+    expect(result.eventType).toBe("rejected");
+    // All or nothing: the product that had stock must not have been
+    // decremented — the transaction rolled back.
+    expect(await stockOf(fine)).toBe(10);
   });
 
-  it("throws and decrements nothing if any item's product has no inventory row, even when other items in the same event do exist", async () => {
-    const productWithStock = randomUUID();
-    const productMissing = randomUUID();
-    productIds.push(productWithStock, productMissing);
-    await prisma.inventory.create({ data: { productId: productWithStock, stock: 10 } });
-    // productMissing intentionally has no Inventory row.
+  it("rejects with what was requested and available when the quantity exceeds stock", async () => {
+    const productId = await product(5);
+    const event = fakeEvent({ items: [{ productId, quantity: 10, price: "1.00" }] });
 
-    const orderId = randomUUID();
-    const messageId = randomUUID();
-    messageIds.push(messageId);
+    const result = await processOrderCreated(event);
 
-    await expect(
-      processOrderCreated(
-        messageId,
-        fakeEvent({
-          orderId,
-          items: [
-            { productId: productWithStock, quantity: 5, price: "1.00" },
-            { productId: productMissing, quantity: 1, price: "1.00" },
-          ],
-        }),
-      ),
-    ).rejects.toThrow(
-      `Cannot process order ${orderId}: insufficient stock or missing product(s) ${productMissing} (no inventory record)`,
+    expect(result).toEqual({
+      eventType: "rejected",
+      orderId: event.orderId,
+      shortages: [{ productId, requested: 10, available: 5 }],
+    });
+    expect(await stockOf(productId)).toBe(5);
+    expect((await reservation(event.orderId))?.shortages).toEqual([{ productId, requested: 10, available: 5 }]);
+  });
+
+  it("reserves when the quantity exactly equals stock (lands on zero, not negative)", async () => {
+    const productId = await product(5);
+
+    const result = await processOrderCreated(fakeEvent({ items: [{ productId, quantity: 5, price: "1.00" }] }));
+
+    expect(result.eventType).toBe("reserved");
+    expect(await stockOf(productId)).toBe(0);
+  });
+
+  it("aggregates quantity for the same product across line items before checking stock", async () => {
+    const productId = await product(5);
+
+    // 3 + 3 = 6, which exceeds 5 even though neither item alone would.
+    const result = await processOrderCreated(
+      fakeEvent({
+        items: [
+          { productId, quantity: 3, price: "1.00" },
+          { productId, quantity: 3, price: "1.00" },
+        ],
+      }),
     );
 
-    // Atomicity: the item that does exist must not have been decremented —
-    // the check happens before the transaction even starts.
-    const inventory = await prisma.inventory.findUnique({ where: { productId: productWithStock } });
-    expect(inventory?.stock).toBe(10);
-
-    const processedCount = await prisma.processedMessage.count({ where: { messageId } });
-    expect(processedCount).toBe(0);
+    expect(result).toMatchObject({ eventType: "rejected", shortages: [{ productId, requested: 6, available: 5 }] });
+    expect(await stockOf(productId)).toBe(5);
   });
 
-  it("throws a clear error and decrements nothing when requested quantity exceeds available stock", async () => {
-    const productId = randomUUID();
-    productIds.push(productId);
-    await prisma.inventory.create({ data: { productId, stock: 5 } });
+  it("a rejected order stays rejected on redelivery, even if stock was added in between", async () => {
+    const productId = await product(1);
+    const event = fakeEvent({ items: [{ productId, quantity: 2, price: "1.00" }] });
 
-    const orderId = randomUUID();
-    const messageId = randomUUID();
-    messageIds.push(messageId);
+    await processOrderCreated(event);
+    await prisma.inventory.update({ where: { productId }, data: { stock: 50 } });
+    const again = await processOrderCreated(event);
 
-    await expect(
-      processOrderCreated(
-        messageId,
-        fakeEvent({ orderId, items: [{ productId, quantity: 10, price: "1.00" }] }),
-      ),
-    ).rejects.toThrow(
-      `Cannot process order ${orderId}: insufficient stock or missing product(s) ${productId} (have 5, need 10)`,
-    );
-
-    const inventory = await prisma.inventory.findUnique({ where: { productId } });
-    expect(inventory?.stock).toBe(5);
-
-    const processedCount = await prisma.processedMessage.count({ where: { messageId } });
-    expect(processedCount).toBe(0);
+    expect(again.eventType).toBe("rejected");
+    expect(await stockOf(productId)).toBe(50);
   });
 
-  it("succeeds when requested quantity exactly equals available stock (stock lands on zero, not negative)", async () => {
-    const productId = randomUUID();
-    productIds.push(productId);
-    await prisma.inventory.create({ data: { productId, stock: 5 } });
+  it("two different orders can't jointly oversell: one reserved, one rejected", async () => {
+    const productId = await product(5);
 
-    const messageId = randomUUID();
-    messageIds.push(messageId);
-
-    await processOrderCreated(
-      messageId,
-      fakeEvent({ items: [{ productId, quantity: 5, price: "1.00" }] }),
-    );
-
-    const inventory = await prisma.inventory.findUnique({ where: { productId } });
-    expect(inventory?.stock).toBe(0);
-  });
-
-  it("aggregates quantity for the same product across multiple line items before checking stock", async () => {
-    const productId = randomUUID();
-    productIds.push(productId);
-    await prisma.inventory.create({ data: { productId, stock: 5 } });
-
-    const orderId = randomUUID();
-    const messageId = randomUUID();
-    messageIds.push(messageId);
-
-    // Two line items for the same product, 3 + 3 = 6, which exceeds the
-    // stock of 5 even though neither item alone would.
-    await expect(
-      processOrderCreated(
-        messageId,
-        fakeEvent({
-          orderId,
-          items: [
-            { productId, quantity: 3, price: "1.00" },
-            { productId, quantity: 3, price: "1.00" },
-          ],
-        }),
-      ),
-    ).rejects.toThrow(
-      `Cannot process order ${orderId}: insufficient stock or missing product(s) ${productId} (have 5, need 6)`,
-    );
-
-    const inventory = await prisma.inventory.findUnique({ where: { productId } });
-    expect(inventory?.stock).toBe(5);
-  });
-
-  it("does not allow two concurrent calls to jointly oversell stock", async () => {
-    const productId = randomUUID();
-    productIds.push(productId);
-    await prisma.inventory.create({ data: { productId, stock: 5 } });
-
-    const messageId1 = randomUUID();
-    const messageId2 = randomUUID();
-    messageIds.push(messageId1, messageId2);
-
-    const event = fakeEvent({ items: [{ productId, quantity: 3, price: "1.00" }] });
-
-    // Both requests ask for 3 against a stock of 5 — sequentially each would
-    // succeed once, but only one should succeed if run concurrently, since
-    // together they'd oversell to -1.
-    const results = await Promise.allSettled([
-      processOrderCreated(messageId1, event),
-      processOrderCreated(messageId2, event),
+    const results = await Promise.all([
+      processOrderCreated(fakeEvent({ items: [{ productId, quantity: 3, price: "1.00" }] })),
+      processOrderCreated(fakeEvent({ items: [{ productId, quantity: 3, price: "1.00" }] })),
     ]);
 
-    const succeeded = results.filter((r) => r.status === "fulfilled").length;
-    expect(succeeded).toBe(1);
+    expect(results.map((r) => r.eventType).sort()).toEqual(["rejected", "reserved"]);
+    expect(await stockOf(productId)).toBe(2);
+  });
 
-    const inventory = await prisma.inventory.findUnique({ where: { productId } });
-    expect(inventory?.stock).toBe(2); // exactly one decrement of 3 applied, never both
+  it("two concurrent deliveries of the same order decrement once and agree on the outcome", async () => {
+    const productId = await product(5);
+    const event = fakeEvent({ items: [{ productId, quantity: 3, price: "1.00" }] });
+
+    const results = await Promise.all([processOrderCreated(event), processOrderCreated(event)]);
+
+    expect(results[0]).toEqual({ eventType: "reserved", orderId: event.orderId });
+    expect(results[1]).toEqual(results[0]);
+    expect(await stockOf(productId)).toBe(2);
   });
 });

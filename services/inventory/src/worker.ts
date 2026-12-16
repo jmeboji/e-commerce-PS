@@ -1,5 +1,6 @@
 import { env } from "./config/env.js";
 import { prisma } from "./db/prisma.js";
+import { shutdownSnsClient } from "./clients/sns.client.js";
 import { shutdownSqsClient } from "./clients/sqs.client.js";
 import { startOrderPlacedConsumer } from "./consumers/order-placed.consumer.js";
 import { startProductChangedConsumer } from "./consumers/product-changed.consumer.js";
@@ -23,6 +24,7 @@ Promise.all([startOrderPlacedConsumer(controller.signal), startProductChangedCon
     // connection pool both stay open, and the process never exits on its
     // own — the loop stopping isn't enough by itself.
     shutdownSqsClient();
+    shutdownSnsClient();
     await prisma.$disconnect();
     console.log("[inventory-worker] shutdown complete");
   })

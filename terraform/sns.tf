@@ -37,3 +37,9 @@ resource "aws_sns_topic_subscription" "inventory_product_changed" {
 
   raw_message_delivery = true
 }
+
+# Inventory's answer to each OrderCreated (ECOM-31): "reserved" or
+# "rejected" with the shortages. orders subscribes (ECOM-32).
+resource "aws_sns_topic" "stock_result" {
+  name = "local-inventory-stock-result-topic"
+}
