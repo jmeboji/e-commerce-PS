@@ -39,7 +39,15 @@ resource "aws_sns_topic_subscription" "inventory_product_changed" {
 }
 
 # Inventory's answer to each OrderCreated (ECOM-31): "reserved" or
-# "rejected" with the shortages. orders subscribes (ECOM-32).
+# "rejected" with the shortages; orders subscribes.
 resource "aws_sns_topic" "stock_result" {
   name = "local-inventory-stock-result-topic"
+}
+
+resource "aws_sns_topic_subscription" "orders_stock_result" {
+  topic_arn = aws_sns_topic.stock_result.arn
+  protocol  = "sqs"
+  endpoint  = aws_sqs_queue.orders_stock_result_queue.arn
+
+  raw_message_delivery = true
 }

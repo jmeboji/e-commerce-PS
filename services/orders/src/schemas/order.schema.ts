@@ -31,3 +31,21 @@ export const listAllOrdersQuerySchema = z.object({
 export type ListAllOrdersQuery = z.infer<typeof listAllOrdersQuerySchema>;
 
 export type CreateOrderInput = z.infer<typeof createOrderSchema>;
+
+export const ORDER_STATUSES = ["PENDING", "CONFIRMED", "REJECTED"] as const;
+export type OrderStatus = (typeof ORDER_STATUSES)[number];
+
+// inventory's answer to an OrderCreated, from the stock_result topic
+// (wire contract: services/inventory/src/schemas/inventory.schema.ts).
+const shortageSchema = z.object({
+  productId: z.string().uuid(),
+  requested: z.number().int().positive(),
+  available: z.number().int().nonnegative(),
+});
+
+export const stockResultEventSchema = z.discriminatedUnion("eventType", [
+  z.object({ eventType: z.literal("reserved"), orderId: z.string().uuid() }),
+  z.object({ eventType: z.literal("rejected"), orderId: z.string().uuid(), shortages: z.array(shortageSchema).min(1) }),
+]);
+
+export type StockResultEvent = z.infer<typeof stockResultEventSchema>;

@@ -3,7 +3,7 @@ import { prisma } from "../db/prisma.js";
 import { HttpError } from "../middleware/error-handler.js";
 import { getCartById, clearCart } from "../clients/cart.client.js";
 import { publishOrderCreated } from "../clients/sns.client.js";
-import type { CreateOrderInput, ListAllOrdersQuery } from "../schemas/order.schema.js";
+import type { CreateOrderInput, ListAllOrdersQuery, StockResultEvent } from "../schemas/order.schema.js";
 
 export async function createOrder(input: CreateOrderInput) {
   const cart = await getCartById(input.cartId);
@@ -91,4 +91,18 @@ export async function getOrder(id: string) {
     throw new HttpError(404, `Order ${id} not found`);
   }
   return order;
+}
+
+// Records inventory's answer (ECOM-32): PENDING -> CONFIRMED, or
+// PENDING -> REJECTED with the shortages. Only a PENDING order changes, so
+// a duplicate or replayed answer is a no-op. Returns false when there's no
+// such order (it can't ever be applied, so the caller drops the message).
+export async function applyStockResult(event: StockResultEvent): Promise<boolean> {
+  const data =
+    event.eventType === "reserved"
+      ? { status: "CONFIRMED" }
+      : { status: "REJECTED", shortages: event.shortages };
+  const { count } = await prisma.order.updateMany({ where: { id: event.orderId, status: "PENDING" }, data });
+  if (count > 0) return true;
+  return (await prisma.order.count({ where: { id: event.orderId } })) > 0;
 }
