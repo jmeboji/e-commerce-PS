@@ -2,6 +2,7 @@ import Link from "next/link";
 import { listAllOrders } from "@/lib/api/orders";
 import { requireAdmin } from "@/lib/auth";
 import { describeCustomers } from "@/lib/customers";
+import { OrderStatusBadge } from "@/components/order-status-badge";
 import { formatPrice } from "@/lib/format";
 
 export default async function OrdersPage({ searchParams }: PageProps<"/orders">) {
@@ -44,7 +45,9 @@ export default async function OrdersPage({ searchParams }: PageProps<"/orders">)
                     </td>
                     <td className="py-2 pr-4 text-right tabular-nums">{items}</td>
                     <td className="py-2 pr-4 text-right tabular-nums">{formatPrice(order.total)}</td>
-                    <td className="py-2">{order.status.toLowerCase()}</td>
+                    <td className="py-2">
+                      <OrderStatusBadge status={order.status} />
+                    </td>
                   </tr>
                 );
               })}

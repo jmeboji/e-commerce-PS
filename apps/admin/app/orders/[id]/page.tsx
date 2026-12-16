@@ -4,6 +4,7 @@ import { getOrder } from "@/lib/api/orders";
 import { getProduct } from "@/lib/api/products";
 import { requireAdmin } from "@/lib/auth";
 import { describeCustomers } from "@/lib/customers";
+import { OrderStatusBadge } from "@/components/order-status-badge";
 import { formatPrice } from "@/lib/format";
 
 export default async function OrderPage({ params }: PageProps<"/orders/[id]">) {
@@ -28,12 +29,28 @@ export default async function OrderPage({ params }: PageProps<"/orders/[id]">) {
       <div className="flex flex-col gap-1">
         <h1 className="text-2xl font-semibold">Order {order.id.slice(0, 8)}</h1>
         <p className="text-sm text-zinc-600 dark:text-zinc-400">
+          <OrderStatusBadge status={order.status} />{" "}
           {new Date(order.createdAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })} ·{" "}
-          {order.status.toLowerCase()} · {customer?.label}
+          {customer?.label}
           {customer?.email && ` (${customer.email})`}
         </p>
         <p className="font-mono text-xs text-zinc-500">{order.id}</p>
       </div>
+      {order.status === "REJECTED" && (
+        <div className="flex flex-col gap-1 rounded-lg border border-red-600/40 p-4 text-sm">
+          <p className="font-medium">Rejected by inventory: not enough stock.</p>
+          <ul className="list-disc pl-5">
+            {(order.shortages ?? []).map((s) => {
+              const product = products[order.items.findIndex((item) => item.productId === s.productId)];
+              return (
+                <li key={s.productId}>
+                  {product?.name ?? "Deleted product"}: requested {s.requested}, available {s.available}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
       <table className="w-full text-left text-sm">
         <thead className="border-b border-black/10 text-zinc-600 dark:border-white/15 dark:text-zinc-400">
           <tr>

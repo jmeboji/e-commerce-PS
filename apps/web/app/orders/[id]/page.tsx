@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { RefreshWhilePending } from "@/components/refresh-while-pending";
 import { getOrderById } from "@/lib/api/orders";
 import { getProductById } from "@/lib/api/products";
 import { getCurrentUser } from "@/lib/auth";
@@ -25,11 +26,39 @@ export default async function OrderPage(props: PageProps<"/orders/[id]">) {
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-1">
-        <h1 className="text-2xl font-semibold">Order placed</h1>
+        <h1 className="text-2xl font-semibold">
+          {order.status === "CONFIRMED"
+            ? "Order confirmed"
+            : order.status === "REJECTED"
+              ? "Sorry, we couldn't complete this order"
+              : "Order placed"}
+        </h1>
         <p className="text-sm text-zinc-600 dark:text-zinc-400">
           Order {order.id} · {new Date(order.createdAt).toLocaleString("en-US")}
         </p>
       </div>
+      {order.status === "PENDING" && (
+        <p role="status" className="text-zinc-600 dark:text-zinc-400">
+          Confirming stock for your order. This usually takes a few seconds.
+          <RefreshWhilePending />
+        </p>
+      )}
+      {order.status === "REJECTED" && (
+        <div role="alert" className="flex flex-col gap-2 rounded-lg border border-red-600/40 p-4">
+          <p>Some items ran out before we could reserve them, so nothing from this order will be sent:</p>
+          <ul className="list-disc pl-5 text-sm">
+            {(order.shortages ?? []).map((s) => {
+              const name = products[order.items.findIndex((item) => item.productId === s.productId)]?.name ?? "An item";
+              return (
+                <li key={s.productId}>
+                  {name}:{" "}
+                  {s.available === 0 ? "out of stock" : `you asked for ${s.requested}, only ${s.available} left`}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
       <ul className="divide-y divide-black/10 border-y border-black/10 dark:divide-white/15 dark:border-white/15">
         {order.items.map((item, i) => {
           const product = products[i];
