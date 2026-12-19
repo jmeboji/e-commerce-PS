@@ -42,7 +42,11 @@ export default async function ProductPage(props: PageProps<"/products/[id]">) {
       </p>
       {/* Unknown stock still allows adding: inventory checks again when the
           order is processed, and an outage shouldn't stop every sale. */}
-      <AddToCartForm productId={product.id} inStock={stock === "unknown" || stock > 0} />
+      <AddToCartForm
+        productId={product.id}
+        inStock={stock === "unknown" || stock > 0}
+        maxQuantity={stock === "unknown" ? undefined : Math.min(stock, 99)}
+      />
     </article>
   );
 }
