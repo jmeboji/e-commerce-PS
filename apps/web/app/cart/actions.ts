@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { addItemToCart, clearCart, removeCartItem, updateCartItemQuantity } from "@/lib/api/cart";
 import { createOrder } from "@/lib/api/orders";
 import { getCurrentCart, getOrCreateCart } from "@/lib/cart-session";
+import { findShortages, type StockShortage } from "@/lib/stock-check";
 
 export type AddToCartState = { status: "idle" | "added" | "error"; message: string };
 
@@ -23,6 +24,21 @@ export async function addToCart(
   }
 
   try {
+    // Count what's already in the cart: adding 2 to a cart holding 2 needs 4.
+    const inCart = (await getCurrentCart())?.items.find((i) => i.productId === productId)?.quantity ?? 0;
+    const [short] = (await findShortages([{ productId, quantity: inCart + quantity }])) ?? [];
+    if (short) {
+      return {
+        status: "error",
+        message:
+          short.available === 0
+            ? "Sorry, this is out of stock."
+            : inCart > 0
+              ? `Only ${short.available} left, and you already have ${inCart} in your cart.`
+              : `Only ${short.available} left.`,
+      };
+    }
+
     const cart = await getOrCreateCart();
     await addItemToCart(cart.id, productId, quantity);
   } catch (err) {
@@ -56,6 +72,10 @@ export async function updateCartItem(
   }
 
   try {
+    const [short] = (await findShortages([{ productId, quantity }])) ?? [];
+    if (short) {
+      return { message: short.available === 0 ? "Sorry, this is out of stock." : `Only ${short.available} left.` };
+    }
     const cart = await getCurrentCart();
     const item = cart && (await updateCartItemQuantity(cart.id, productId, quantity));
     if (!item) {
@@ -96,6 +116,19 @@ export async function placeOrder(): Promise<CheckoutState> {
   const cart = await getCurrentCart();
   if (!cart || cart.items.length === 0) {
     return { message: "Your cart is empty." };
+  }
+
+  // Last check before ordering (ECOM-33): stock may have dropped since the
+  // items were added. The cart page shows which lines are short.
+  const shortages: StockShortage[] = (await findShortages(cart.items)) ?? [];
+  if (shortages.length > 0) {
+    refresh();
+    return {
+      message:
+        shortages.length === 1
+          ? "One item in your cart isn't available in that quantity any more. Update it and try again."
+          : `${shortages.length} items in your cart aren't available in those quantities any more. Update them and try again.`,
+    };
   }
 
   let orderId: string;

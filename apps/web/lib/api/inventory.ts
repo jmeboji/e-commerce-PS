@@ -9,3 +9,17 @@ export async function getStock(productId: string): Promise<number> {
   if (!res.ok) throw new Error(`Inventory service responded with ${res.status}`);
   return ((await res.json()) as { stock: number }).stock;
 }
+
+// productId -> stock for several products; ones with no stock record are
+// missing from the map (treat as 0). Batched in 200s, the service's limit.
+export async function listStock(productIds: string[]): Promise<Map<string, number>> {
+  const stock = new Map<string, number>();
+  const unique = [...new Set(productIds)];
+  for (let i = 0; i < unique.length; i += 200) {
+    const batch = unique.slice(i, i + 200);
+    const res = await fetch(`${env.INVENTORY_URL}/inventory?productIds=${batch.join(",")}`, { cache: "no-store" });
+    if (!res.ok) throw new Error(`Inventory service responded with ${res.status}`);
+    for (const row of (await res.json()) as { productId: string; stock: number }[]) stock.set(row.productId, row.stock);
+  }
+  return stock;
+}

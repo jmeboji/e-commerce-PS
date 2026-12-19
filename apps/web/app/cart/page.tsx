@@ -3,6 +3,7 @@ import { getProductById } from "@/lib/api/products";
 import { getCurrentCart } from "@/lib/cart-session";
 import { formatPrice } from "@/lib/format";
 import { fromCents, toCents } from "@/lib/money";
+import { availabilityText, findShortages } from "@/lib/stock-check";
 import { CartItemControls } from "@/components/cart-item-controls";
 import { CheckoutButton } from "@/components/checkout-button";
 import { clearCurrentCart } from "./actions";
@@ -24,7 +25,13 @@ export default async function CartPage() {
 
   // Cart items only carry productId/quantity/price, so names come from
   // products. null means the product was deleted after it was added.
-  const products = await Promise.all(cart.items.map((item) => getProductById(item.productId)));
+  // Stock may have dropped since items were added (ECOM-33). null: stock
+  // can't be checked right now, so show no warnings and let checkout try.
+  const [products, shortages] = await Promise.all([
+    Promise.all(cart.items.map((item) => getProductById(item.productId))),
+    findShortages(cart.items),
+  ]);
+  const shortBy = new Map((shortages ?? []).map((s) => [s.productId, s]));
 
   // item.price is the price snapshotted when the item was first added. That's
   // what an order built from this cart charges, so show it, not today's price.
@@ -49,6 +56,12 @@ export default async function CartPage() {
                 <span className="text-sm text-zinc-600 dark:text-zinc-400">
                   {item.quantity} × {formatPrice(item.price)}
                 </span>
+                {shortBy.has(item.productId) && (
+                  <span className="text-sm font-medium text-red-600 dark:text-red-400">
+                    {availabilityText(shortBy.get(item.productId)!.available)}:{" "}
+                    {shortBy.get(item.productId)!.available === 0 ? "remove it to check out." : "lower the quantity to check out."}
+                  </span>
+                )}
                 <CartItemControls
                   key={`${item.id}-${item.quantity}`}
                   productId={item.productId}
@@ -71,7 +84,7 @@ export default async function CartPage() {
         </form>
         <p className="text-lg font-semibold">Total {formatPrice(fromCents(totalCents))}</p>
       </div>
-      <CheckoutButton />
+      <CheckoutButton blocked={shortBy.size > 0} />
     </div>
   );
 }
