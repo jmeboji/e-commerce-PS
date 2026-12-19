@@ -12,7 +12,10 @@ export interface OrderItemResponse {
 export interface OrderResponse {
   id: string;
   userId: string;
-  status: string;
+  // PENDING until inventory answers, then CONFIRMED or REJECTED (ECOM-32).
+  status: "PENDING" | "CONFIRMED" | "REJECTED";
+  // REJECTED only: what inventory couldn't cover.
+  shortages: { productId: string; requested: number; available: number }[] | null;
   total: string;
   items: OrderItemResponse[];
   createdAt: string;

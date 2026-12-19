@@ -55,3 +55,18 @@ resource "aws_sqs_queue" "inventory_product_changed_queue" {
     maxReceiveCount     = local.max_receive_count
   })
 }
+
+# orders hears inventory's answer to each order (ECOM-32) and moves it to
+# CONFIRMED or REJECTED.
+resource "aws_sqs_queue" "orders_stock_result_dlq" {
+  name = "local-orders-stock-result-dlq"
+}
+
+resource "aws_sqs_queue" "orders_stock_result_queue" {
+  name = "local-orders-stock-result-queue"
+
+  redrive_policy = jsonencode({
+    deadLetterTargetArn = aws_sqs_queue.orders_stock_result_dlq.arn
+    maxReceiveCount     = local.max_receive_count
+  })
+}

@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { listOrdersForUser } from "@/lib/api/orders";
 import { getCurrentUser } from "@/lib/auth";
 import { formatPrice } from "@/lib/format";
+import { ORDER_STATUS_LABEL } from "@/lib/order-status";
 
 export default async function OrdersPage() {
   const user = await getCurrentUser();
@@ -35,7 +36,7 @@ export default async function OrdersPage() {
                   <div className="flex flex-col">
                     <span className="font-medium">{new Date(order.createdAt).toLocaleDateString("en-US", { dateStyle: "medium" })}</span>
                     <span className="text-sm text-zinc-600 dark:text-zinc-400">
-                      {count} {count === 1 ? "item" : "items"} · {order.status.toLowerCase()}
+                      {count} {count === 1 ? "item" : "items"} · {ORDER_STATUS_LABEL[order.status]}
                     </span>
                   </div>
                   <span className="font-medium">{formatPrice(order.total)}</span>

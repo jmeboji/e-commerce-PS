@@ -9,6 +9,7 @@ const envSchema = z.object({
   AWS_REGION: z.string().min(1).default("us-east-1"),
   AWS_ENDPOINT_URL: z.string().url().default("http://localhost:4566"),
   ORDER_CREATED_TOPIC_ARN: z.string().min(1, "ORDER_CREATED_TOPIC_ARN is required"),
+  STOCK_RESULT_QUEUE_URL: z.string().min(1, "STOCK_RESULT_QUEUE_URL is required"),
 });
 
 export const env = envSchema.parse(process.env);

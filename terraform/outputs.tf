@@ -29,3 +29,7 @@ output "inventory_product_changed_queue_url" {
 output "stock_result_topic_arn" {
   value = aws_sns_topic.stock_result.arn
 }
+
+output "orders_stock_result_queue_url" {
+  value = aws_sqs_queue.orders_stock_result_queue.url
+}
