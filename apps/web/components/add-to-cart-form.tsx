@@ -6,7 +6,18 @@ import { addToCart, type AddToCartState } from "@/app/cart/actions";
 
 const initialState: AddToCartState = { status: "idle", message: "" };
 
-export function AddToCartForm({ productId, inStock }: { productId: string; inStock: boolean }) {
+// maxQuantity: the most that can be added (stock, capped at 99), or
+// undefined when stock is unknown. The server action checks again,
+// counting what's already in the cart.
+export function AddToCartForm({
+  productId,
+  inStock,
+  maxQuantity,
+}: {
+  productId: string;
+  inStock: boolean;
+  maxQuantity?: number;
+}) {
   const [state, formAction, pending] = useActionState(addToCart, initialState);
 
   if (!inStock) {
@@ -23,7 +34,7 @@ export function AddToCartForm({ productId, inStock }: { productId: string; inSto
           name="quantity"
           defaultValue={1}
           min={1}
-          max={99}
+          max={maxQuantity ?? 99}
           required
           className="w-20 rounded-md border border-black/20 bg-transparent px-2 py-1.5 dark:border-white/25"
         />
