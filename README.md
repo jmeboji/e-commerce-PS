@@ -122,6 +122,7 @@ Each app/service/package that implements a script (build/test/typecheck/dev) def
 
 - `pnpm test` (root) — runs every service's **unit tests** in parallel. Fast, safe to run anytime.
 - `pnpm test:integration` (root) — runs every service's **integration tests sequentially**, not in parallel. Several integration tests (`orders`, `inventory`) interact with the same real LocalStack SQS queue; running them concurrently can cause one test to consume or purge a message another test is asserting on, producing an intermittent false failure that is not a real product bug (see ECOM-14c).
+- **Integration tests won't empty a queue unless told to.** Several need an empty queue to start from. They purge it only when `ALLOW_QUEUE_PURGE=1` is set (CI sets it, on a brand-new LocalStack); otherwise, if the queue holds anything, they stop with a message instead of deleting it, since locally that could be real orders waiting for a worker. Only set it locally when you know nothing real is queued (e.g. right after `pnpm docker:reset` and `pnpm infra:apply`).
 - `pnpm test:all` (root) — runs both, in the correct order.
 - Within a single service (e.g. `cd services/orders && pnpm test`), unit and integration tests always run together safely — the collision only happens *across* services sharing infra, run in parallel.
 - `recommendations` (Python): `cd services/recommendations && python -m pytest`. Its tests use their own `recommendations_test_db`, never the dev `recommendations_db`; `src/tests/conftest.py` creates it (with the `vector` extension) on first run and empties `product_embeddings` at the start of each run. Override with `TEST_DATABASE_URL` (the database name must contain `test`).
@@ -132,8 +133,8 @@ Each app/service/package that implements a script (build/test/typecheck/dev) def
 
 - **Node:** `pnpm typecheck`, `pnpm lint`, `pnpm build`, then `prisma migrate deploy` for each service and `pnpm test` (unit tests).
 - **Recommendations:** `pytest`, minus the two tests that need LocalStack and a running `products` service.
+- **Integration:** a fresh LocalStack with the Terraform topology applied, then `pnpm test:integration` and those two Python tests (with `ALLOW_QUEUE_PURGE=1`).
 
-Integration tests (`pnpm test:integration`, and those two Python tests) are not run in CI; they need LocalStack and Terraform. Run them locally with `pnpm test:all`.
 
 ## Local messaging (LocalStack)
 

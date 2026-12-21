@@ -2,7 +2,7 @@ import "dotenv/config";
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { SNSClient, PublishCommand } from "@aws-sdk/client-sns";
-import { SQSClient, PurgeQueueCommand, ReceiveMessageCommand } from "@aws-sdk/client-sqs";
+import { SQSClient, GetQueueAttributesCommand, PurgeQueueCommand, ReceiveMessageCommand } from "@aws-sdk/client-sqs";
 import { prisma } from "../db/prisma.js";
 import { env } from "../config/env.js";
 import { pollOnce } from "./order-placed.consumer.js";
@@ -19,6 +19,32 @@ const sqsClient = new SQSClient({
   endpoint: "http://localhost:4566",
   credentials: { accessKeyId: "test", secretAccessKey: "test" },
 });
+
+// These queues are shared with local development, where they can hold real
+// messages (e.g. orders waiting for a worker). Purging is only allowed where
+// nothing real can be on them: CI sets ALLOW_QUEUE_PURGE=1. Anywhere else the
+// test refuses to run rather than delete someone's messages.
+async function clearQueueForTest(sqs: SQSClient, queueUrl: string): Promise<void> {
+  if (process.env.ALLOW_QUEUE_PURGE === "1") {
+    await sqs.send(new PurgeQueueCommand({ QueueUrl: queueUrl }));
+    return;
+  }
+  const { Attributes } = await sqs.send(
+    new GetQueueAttributesCommand({
+      QueueUrl: queueUrl,
+      AttributeNames: ["ApproximateNumberOfMessages", "ApproximateNumberOfMessagesNotVisible"],
+    }),
+  );
+  const depth =
+    Number(Attributes?.ApproximateNumberOfMessages ?? 0) + Number(Attributes?.ApproximateNumberOfMessagesNotVisible ?? 0);
+  if (depth > 0) {
+    throw new Error(
+      `${queueUrl} has ${depth} message(s); not running so they aren't lost. ` +
+        "Set ALLOW_QUEUE_PURGE=1 to clear it, only where nothing real is on it (e.g. CI).",
+    );
+  }
+}
+
 
 // Same topic ARN orders publishes to — bypassing orders entirely and
 // publishing directly is sufficient here, since orders.service.integration.test.ts
@@ -37,7 +63,7 @@ describe("order-placed consumer (integration, real LocalStack SNS/SQS)", () => {
   let processedMessageIds: string[] = [];
 
   beforeAll(async () => {
-    await sqsClient.send(new PurgeQueueCommand({ QueueUrl: env.EMAIL_QUEUE_URL })).catch(() => {});
+    await clearQueueForTest(sqsClient, env.EMAIL_QUEUE_URL);
   });
 
   afterEach(async () => {
