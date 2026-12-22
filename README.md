@@ -107,6 +107,7 @@ It's safe to run more than once: inventory only creates stock rows that don't ex
 | `pnpm test`         | Runs `test:unit` in every service, in parallel — see [Running tests](#running-tests) |
 | `pnpm test:integration` | Runs `test:integration` in every service, sequentially — see [Running tests](#running-tests) |
 | `pnpm test:all`     | Runs `pnpm test` then `pnpm test:integration` |
+| `pnpm test:e2e`     | Runs the browser tests in `e2e/` (see [Browser tests](#browser-tests-e2e)) |
 | `pnpm typecheck`    | Runs `typecheck` in every workspace package that has one |
 | `pnpm lint`         | Runs `lint` in every workspace package that has one (currently `apps/web`) |
 | `pnpm docker:up`    | Starts local infra (Postgres + LocalStack) in the background |
@@ -127,6 +128,19 @@ Each app/service/package that implements a script (build/test/typecheck/dev) def
 - Within a single service (e.g. `cd services/orders && pnpm test`), unit and integration tests always run together safely — the collision only happens *across* services sharing infra, run in parallel.
 - `recommendations` (Python): `cd services/recommendations && python -m pytest`. Its tests use their own `recommendations_test_db`, never the dev `recommendations_db`; `src/tests/conftest.py` creates it (with the `vector` extension) on first run and empties `product_embeddings` at the start of each run. Override with `TEST_DATABASE_URL` (the database name must contain `test`).
 
+### Browser tests (`e2e/`)
+
+Playwright tests for the shop and admin app, end to end against the real services: browsing, cart, stock checks, guest checkout, accounts and order history, two shoppers racing for the last items (one confirmed, one rejected), and the admin's access rules, product management and stock page. Search isn't covered (it needs the Python service and its model; it has its own tests).
+
+```bash
+pnpm docker:up && pnpm infra:apply    # Postgres + LocalStack with the queues
+(cd apps/web && pnpm build) && (cd apps/admin && pnpm build)
+(cd e2e && pnpm install-browsers)     # once; skip on older macOS (see below)
+pnpm test:e2e
+```
+
+Playwright starts any service or app that isn't already running (and stops what it started), plus the `inventory` and `orders` workers. Each test creates its own products and accounts through the APIs and deletes them afterwards, so your own products' stock is never touched; orders can't be deleted through any API, so the test orders stay in `orders_db`. Locally the tests run in the installed Google Chrome, because Playwright's bundled Chromium doesn't support older macOS (13); in CI they use the bundled Chromium. `pnpm --dir e2e test:e2e:ui` opens Playwright's UI mode.
+
 ### CI
 
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every pull request and on pushes to `main`, against a pgvector Postgres on port 5433 (so the `.env.example` files work as-is):
@@ -134,6 +148,7 @@ Each app/service/package that implements a script (build/test/typecheck/dev) def
 - **Node:** `pnpm typecheck`, `pnpm lint`, `pnpm build`, then `prisma migrate deploy` for each service and `pnpm test` (unit tests).
 - **Recommendations:** `pytest`, minus the two tests that need LocalStack and a running `products` service.
 - **Integration:** a fresh LocalStack with the Terraform topology applied, then `pnpm test:integration` and those two Python tests (with `ALLOW_QUEUE_PURGE=1`).
+- **Browser tests:** the same fresh Postgres and LocalStack, the shop and admin app built, then `pnpm test:e2e` in Playwright's Chromium. On failure the HTML report and traces are kept as a build artifact for 7 days.
 
 
 ## Local messaging (LocalStack)

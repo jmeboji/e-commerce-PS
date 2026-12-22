@@ -8,6 +8,7 @@
     "test": "pnpm -r --filter=./services/* test:unit",
     "test:integration": "pnpm -r --sequential --filter=./services/* test:integration",
     "test:all": "pnpm test && pnpm test:integration",
+    "test:e2e": "pnpm --filter @e-commerce-PS/e2e test:e2e",
     "typecheck": "pnpm -r typecheck",
     "lint": "pnpm -r lint",
     "docker:up": "docker compose up -d",
