@@ -39,3 +39,12 @@ model StockReservation {
   shortages Json?
   createdAt DateTime          @default(now())
 }
+
+// Products that have been deleted. SQS doesn't guarantee order, so a
+// product's "created" event can arrive after its "deleted" one; without
+// this, that late "created" would bring the stock row back for a product
+// that no longer exists. Product ids are never reused, so these are kept.
+model DeletedProduct {
+  productId String   @id
+  deletedAt DateTime @default(now())
+}

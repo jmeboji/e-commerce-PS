@@ -37,7 +37,9 @@ export async function setStock(productId: string, stock: number) {
 // - created: create the row with the product's starting stock, but never
 //   overwrite an existing one (a redelivered or backfilled event mustn't
 //   undo sales or admin edits)
-// - deleted: remove the row if there is one
+// - deleted: remove the row if there is one, and remember the product is
+//   gone, so a "created" arriving late (SQS doesn't guarantee order) can't
+//   bring the row back
 // - updated: nothing; name/price changes don't touch stock
 export async function processProductChanged(messageId: string, event: ProductChangedEvent) {
   await prisma.$transaction(async (tx) => {
@@ -45,13 +47,21 @@ export async function processProductChanged(messageId: string, event: ProductCha
     if (alreadyProcessed) return;
 
     if (event.eventType === "created") {
-      await tx.inventory.upsert({
-        where: { productId: event.productId },
-        update: {},
-        create: { productId: event.productId, stock: event.initialStock ?? 0 },
-      });
+      const deleted = await tx.deletedProduct.findUnique({ where: { productId: event.productId } });
+      if (!deleted) {
+        await tx.inventory.upsert({
+          where: { productId: event.productId },
+          update: {},
+          create: { productId: event.productId, stock: event.initialStock ?? 0 },
+        });
+      }
     } else if (event.eventType === "deleted") {
       await tx.inventory.deleteMany({ where: { productId: event.productId } });
+      await tx.deletedProduct.upsert({
+        where: { productId: event.productId },
+        update: {},
+        create: { productId: event.productId },
+      });
     }
 
     await tx.processedMessage.create({ data: { messageId } });
