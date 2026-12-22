@@ -7,6 +7,7 @@ import boto3
 from src.consumers.product_changed_consumer import poll_once
 from src.models import ProductEmbedding
 from src.services.search_service import upsert_product_embedding
+from src.tests.queues import clear_queue_for_test
 
 SNS_CLIENT = boto3.client(
     "sns",
@@ -33,7 +34,7 @@ def publish_product_changed(event: dict) -> None:
 
 def test_consumer_upserts_a_real_embedding_from_a_real_published_created_event(db_session):
     product_id = str(uuid4())
-    SQS_CLIENT.purge_queue(QueueUrl=QUEUE_URL)
+    clear_queue_for_test(SQS_CLIENT, QUEUE_URL)
 
     publish_product_changed(
         {
@@ -60,7 +61,7 @@ def test_consumer_upserts_a_real_embedding_from_a_real_published_created_event(d
 def test_consumer_deletes_a_real_embedding_from_a_real_published_deleted_event(db_session):
     product_id = str(uuid4())
     upsert_product_embedding(db_session, product_id, "seeded row to be deleted")
-    SQS_CLIENT.purge_queue(QueueUrl=QUEUE_URL)
+    clear_queue_for_test(SQS_CLIENT, QUEUE_URL)
 
     publish_product_changed({"eventType": "deleted", "productId": product_id})
     time.sleep(0.5)

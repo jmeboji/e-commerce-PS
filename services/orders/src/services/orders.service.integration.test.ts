@@ -6,7 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseDotenv } from "dotenv";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { SQSClient, ReceiveMessageCommand, PurgeQueueCommand } from "@aws-sdk/client-sqs";
+import { SQSClient, GetQueueAttributesCommand, ReceiveMessageCommand, PurgeQueueCommand } from "@aws-sdk/client-sqs";
 import type { prisma as OrdersPrismaClient } from "../db/prisma.js";
 import type { createOrder as CreateOrder } from "./orders.service.js";
 
@@ -28,6 +28,32 @@ const sqsClient = new SQSClient({
   endpoint: "http://localhost:4566",
   credentials: { accessKeyId: "test", secretAccessKey: "test" },
 });
+
+// These queues are shared with local development, where they can hold real
+// messages (e.g. orders waiting for a worker). Purging is only allowed where
+// nothing real can be on them: CI sets ALLOW_QUEUE_PURGE=1. Anywhere else the
+// test refuses to run rather than delete someone's messages.
+async function clearQueueForTest(sqs: SQSClient, queueUrl: string): Promise<void> {
+  if (process.env.ALLOW_QUEUE_PURGE === "1") {
+    await sqs.send(new PurgeQueueCommand({ QueueUrl: queueUrl }));
+    return;
+  }
+  const { Attributes } = await sqs.send(
+    new GetQueueAttributesCommand({
+      QueueUrl: queueUrl,
+      AttributeNames: ["ApproximateNumberOfMessages", "ApproximateNumberOfMessagesNotVisible"],
+    }),
+  );
+  const depth =
+    Number(Attributes?.ApproximateNumberOfMessages ?? 0) + Number(Attributes?.ApproximateNumberOfMessagesNotVisible ?? 0);
+  if (depth > 0) {
+    throw new Error(
+      `${queueUrl} has ${depth} message(s); not running so they aren't lost. ` +
+        "Set ALLOW_QUEUE_PURGE=1 to clear it, only where nothing real is on it (e.g. CI).",
+    );
+  }
+}
+
 
 async function waitForHealth(url: string, timeoutMs = 15000): Promise<void> {
   const start = Date.now();
@@ -70,7 +96,7 @@ describe("createOrder (integration, real cart service + real LocalStack SNS/SQS)
     await waitForHealth(CART_SERVICE_URL);
 
     // Clear the queue so this test can unambiguously identify its own message.
-    await sqsClient.send(new PurgeQueueCommand({ QueueUrl: INVENTORY_QUEUE_URL })).catch(() => {});
+    await clearQueueForTest(sqsClient, INVENTORY_QUEUE_URL);
 
     // Dynamic imports: must happen after CART_SERVICE_URL is set above.
     ({ prisma } = await import("../db/prisma.js"));

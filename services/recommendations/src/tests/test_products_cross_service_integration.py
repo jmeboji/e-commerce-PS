@@ -9,6 +9,7 @@ import pytest
 
 from src.consumers.product_changed_consumer import poll_once, sqs_client
 from src.models import ProductEmbedding
+from src.tests.queues import clear_queue_for_test
 
 PRODUCTS_DIR = Path(__file__).resolve().parents[3] / "products"
 PRODUCTS_PORT = 4099
@@ -89,7 +90,7 @@ def products_process():
 
 
 def test_real_product_create_via_http_produces_a_real_embedding_row(products_process, db_session):
-    sqs_client.purge_queue(QueueUrl=QUEUE_URL)
+    clear_queue_for_test(sqs_client, QUEUE_URL)
 
     payload = {
         "name": "CrossLang Test Product",
