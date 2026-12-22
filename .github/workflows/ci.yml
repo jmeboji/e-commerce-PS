@@ -199,3 +199,88 @@ jobs:
           python -m pytest
           src/tests/test_product_changed_integration.py
           src/tests/test_products_cross_service_integration.py
+
+  e2e:
+    name: Browser tests (Playwright, shop and admin)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      localstack:
+        image: localstack/localstack:4
+        env:
+          SERVICES: sqs,sns
+        ports:
+          - 4566:4566
+        options: >-
+          --health-cmd "curl -f http://localhost:4566/_localstack/health"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      PGHOST: localhost
+      PGPORT: 5433
+      PGPASSWORD: postgres
+      POSTGRES_USER: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: Create .env files from the examples
+        run: |
+          for example in services/*/.env.example; do cp "$example" "${example%.example}"; done
+          for example in apps/*/.env.local.example; do cp "$example" "${example%.example}"; done
+
+      - name: Generate Prisma clients
+        run: pnpm -r --filter "./services/*" prisma:generate
+
+      - name: Create databases and apply migrations
+        run: |
+          bash docker/postgres/init/01-create-databases.sh
+          psql -U postgres -v ON_ERROR_STOP=1 -f docker/postgres/init/02-enable-pgvector.sql
+          pnpm -r --filter "./services/*" exec prisma migrate deploy
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+      - name: Provision the SQS/SNS topology into LocalStack
+        run: |
+          terraform -chdir=terraform init -input=false
+          terraform -chdir=terraform apply -input=false -auto-approve
+
+      # Playwright starts the services (from source) and both apps (with
+      # next start, so they need a production build) itself, plus the
+      # inventory and orders workers in global-setup.ts.
+      - name: Build the shop and admin app
+        run: pnpm --filter @e-commerce-PS/web --filter @e-commerce-PS/admin build
+
+      - name: Install Chromium
+        run: pnpm --filter @e-commerce-PS/e2e exec playwright install --with-deps chromium
+
+      - run: pnpm test:e2e
+
+      - name: Keep the report and traces of failed tests
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            e2e/playwright-report
+            e2e/test-results
+          retention-days: 7
+

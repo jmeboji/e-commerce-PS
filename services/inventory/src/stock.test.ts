@@ -21,7 +21,9 @@ const newMessageId = () => {
 };
 
 afterEach(async () => {
-  await prisma.inventory.deleteMany({ where: { productId: { in: productIds.splice(0) } } });
+  const ids = productIds.splice(0);
+  await prisma.inventory.deleteMany({ where: { productId: { in: ids } } });
+  await prisma.deletedProduct.deleteMany({ where: { productId: { in: ids } } });
   await prisma.processedMessage.deleteMany({ where: { messageId: { in: messageIds.splice(0) } } });
 });
 
@@ -120,6 +122,22 @@ describe("processProductChanged", () => {
 
     await processProductChanged(newMessageId(), { eventType: "deleted", productId });
     await processProductChanged(newMessageId(), { eventType: "deleted", productId });
+    expect(await stockOf(productId)).toBeUndefined();
+  });
+
+  it("a created that arrives after its deleted (out of order) doesn't bring the row back", async () => {
+    const productId = newProductId();
+    await processProductChanged(newMessageId(), { eventType: "created", productId, initialStock: 9 });
+    await processProductChanged(newMessageId(), { eventType: "deleted", productId });
+
+    await processProductChanged(newMessageId(), { eventType: "created", productId, initialStock: 9 });
+    expect(await stockOf(productId)).toBeUndefined();
+  });
+
+  it("a created that arrives only after its deleted creates no row at all", async () => {
+    const productId = newProductId();
+    await processProductChanged(newMessageId(), { eventType: "deleted", productId });
+    await processProductChanged(newMessageId(), { eventType: "created", productId, initialStock: 4 });
     expect(await stockOf(productId)).toBeUndefined();
   });
 

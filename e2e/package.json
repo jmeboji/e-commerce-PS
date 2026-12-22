@@ -1,0 +1,17 @@
+{
+  "name": "@e-commerce-PS/e2e",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Browser tests for the shop and admin app (Playwright)",
+  "scripts": {
+    "test:e2e": "playwright test",
+    "test:e2e:ui": "playwright test --ui",
+    "install-browsers": "playwright install chromium"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2",
+    "@types/node": "^26.1.1",
+    "typescript": "^7.0.2"
+  },
+  "packageManager": "pnpm@10.12.1"
+}
