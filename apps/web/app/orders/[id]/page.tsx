@@ -8,6 +8,15 @@ import { getGuestId } from "@/lib/cart-session";
 import { formatPrice } from "@/lib/format";
 import { fromCents, toCents } from "@/lib/money";
 
+const HEADINGS: Record<string, string> = {
+  PENDING: "Order placed",
+  CONFIRMED: "Order confirmed",
+  REJECTED: "Sorry, we couldn't complete this order",
+  SHIPPED: "Your order is on its way",
+  DELIVERED: "Order delivered",
+};
+const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { dateStyle: "medium" });
+
 export default async function OrderPage(props: PageProps<"/orders/[id]">) {
   const { id } = await props.params;
   const [order, user, guestId] = await Promise.all([getOrderById(id), getCurrentUser(), getGuestId()]);
@@ -26,13 +35,7 @@ export default async function OrderPage(props: PageProps<"/orders/[id]">) {
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-1">
-        <h1 className="text-2xl font-semibold">
-          {order.status === "CONFIRMED"
-            ? "Order confirmed"
-            : order.status === "REJECTED"
-              ? "Sorry, we couldn't complete this order"
-              : "Order placed"}
-        </h1>
+        <h1 className="text-2xl font-semibold">{HEADINGS[order.status] ?? "Order placed"}</h1>
         <p className="text-sm text-zinc-600 dark:text-zinc-400">
           Order {order.id} · {new Date(order.createdAt).toLocaleString("en-US")}
         </p>
@@ -58,6 +61,16 @@ export default async function OrderPage(props: PageProps<"/orders/[id]">) {
             })}
           </ul>
         </div>
+      )}
+      {(order.status === "SHIPPED" || order.status === "DELIVERED") && (
+        <p role="status" className="rounded-lg border border-black/10 p-4 dark:border-white/15">
+          {order.status === "DELIVERED" && order.deliveredAt
+            ? `Delivered on ${day(order.deliveredAt)}. `
+            : order.shippedAt
+              ? `Shipped on ${day(order.shippedAt)}. `
+              : ""}
+          Sent with {order.carrier}, tracking number <span className="font-mono">{order.trackingNumber}</span>.
+        </p>
       )}
       <ul className="divide-y divide-black/10 border-y border-black/10 dark:divide-white/15 dark:border-white/15">
         {order.items.map((item, i) => {

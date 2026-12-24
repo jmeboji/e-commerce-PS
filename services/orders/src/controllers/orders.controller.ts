@@ -5,6 +5,7 @@ import {
   listAllOrdersQuerySchema,
   listOrdersQuerySchema,
   orderIdParamSchema,
+  shipOrderSchema,
 } from "../schemas/order.schema.js";
 
 export async function create(req: Request, res: Response, next: NextFunction) {
@@ -41,6 +42,25 @@ export async function show(req: Request, res: Response, next: NextFunction) {
     const { id } = orderIdParamSchema.parse(req.params);
     const order = await ordersService.getOrder(id);
     res.json(order);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function ship(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { id } = orderIdParamSchema.parse(req.params);
+    const input = shipOrderSchema.parse(req.body);
+    res.json(await ordersService.shipOrder(id, input));
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function deliver(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { id } = orderIdParamSchema.parse(req.params);
+    res.json(await ordersService.deliverOrder(id));
   } catch (err) {
     next(err);
   }

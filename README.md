@@ -175,6 +175,8 @@ LocalStack emulates SQS/SNS on `http://localhost:4566`. Resources are provisione
 
 `inventory` answers every `OrderCreated` on `local-inventory-stock-result-topic`: `reserved` (stock decremented for every item) or `rejected` (nothing decremented; lists what was short). Running out of stock is a normal outcome, not an error, so those orders don't end up in the DLQ. The outcome is stored per order, so a repeat delivery re-announces it without touching stock again. `orders` runs a worker too (`pnpm worker:dev`) that moves each order from `PENDING` to `CONFIRMED` or `REJECTED` (keeping the shortages); only a `PENDING` order changes, so duplicates are harmless.
 
+After that, an admin ships a `CONFIRMED` order from its page in the admin app (carrier and tracking number; `POST /orders/:id/ship`) and later marks it delivered (`POST /orders/:id/deliver`). Each step only applies from the status before it, so a stale page or a double click gets a 409 instead of changing the order twice. The shop's order page shows the tracking details.
+
 `local-products-product-changed-topic` fans out to two queues the same way. `products` publishes on every create/update/delete. `inventory`'s worker creates a stock row on `created` (with the product's `initialStock`, never overwriting an existing row) and removes it on `deleted`. `recommendations` runs a Python consumer (`python -m src.worker` — this service isn't Node, so no `pnpm worker:dev`) that keeps `product_embeddings` in sync in real time. `scripts/ingest_products.py` is a separate backfill/recovery tool for seeding or repairing the embedding index, not part of this real-time flow — see its own docstring.
 
 **`OrderCreated` payload** (published by `services/orders/src/clients/sns.client.ts`):

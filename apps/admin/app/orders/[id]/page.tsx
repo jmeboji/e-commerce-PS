@@ -5,7 +5,11 @@ import { getProduct } from "@/lib/api/products";
 import { requireAdmin } from "@/lib/auth";
 import { describeCustomers } from "@/lib/customers";
 import { OrderStatusBadge } from "@/components/order-status-badge";
+import { DeliverOrderButton, ShipOrderForm } from "@/components/order-shipping";
 import { formatPrice } from "@/lib/format";
+import { deliverOrderAction, shipOrderAction } from "../actions";
+
+const when = (iso: string) => new Date(iso).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
 
 export default async function OrderPage({ params }: PageProps<"/orders/[id]">) {
   await requireAdmin();
@@ -30,7 +34,7 @@ export default async function OrderPage({ params }: PageProps<"/orders/[id]">) {
         <h1 className="text-2xl font-semibold">Order {order.id.slice(0, 8)}</h1>
         <p className="text-sm text-zinc-600 dark:text-zinc-400">
           <OrderStatusBadge status={order.status} />{" "}
-          {new Date(order.createdAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })} ·{" "}
+          {when(order.createdAt)} ·{" "}
           {customer?.label}
           {customer?.email && ` (${customer.email})`}
         </p>
@@ -49,6 +53,30 @@ export default async function OrderPage({ params }: PageProps<"/orders/[id]">) {
               );
             })}
           </ul>
+        </div>
+      )}
+      {order.status === "CONFIRMED" && <ShipOrderForm action={shipOrderAction.bind(null, order.id)} />}
+      {(order.status === "SHIPPED" || order.status === "DELIVERED") && (
+        <div className="flex flex-col gap-3 rounded-lg border border-black/10 p-4 text-sm dark:border-white/15">
+          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+            <dt className="text-zinc-600 dark:text-zinc-400">Carrier</dt>
+            <dd>{order.carrier}</dd>
+            <dt className="text-zinc-600 dark:text-zinc-400">Tracking number</dt>
+            <dd className="font-mono">{order.trackingNumber}</dd>
+            {order.shippedAt && (
+              <>
+                <dt className="text-zinc-600 dark:text-zinc-400">Shipped</dt>
+                <dd>{when(order.shippedAt)}</dd>
+              </>
+            )}
+            {order.deliveredAt && (
+              <>
+                <dt className="text-zinc-600 dark:text-zinc-400">Delivered</dt>
+                <dd>{when(order.deliveredAt)}</dd>
+              </>
+            )}
+          </dl>
+          {order.status === "SHIPPED" && <DeliverOrderButton action={deliverOrderAction.bind(null, order.id)} />}
         </div>
       )}
       <table className="w-full text-left text-sm">
