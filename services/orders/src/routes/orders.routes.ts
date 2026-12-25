@@ -8,3 +8,6 @@ ordersRouter.get("/", ordersController.index);
 ordersRouter.get("/all", ordersController.indexAll);
 ordersRouter.post("/", ordersController.create);
 ordersRouter.get("/:id", ordersController.show);
+// ECOM-36, from the admin app.
+ordersRouter.post("/:id/ship", ordersController.ship);
+ordersRouter.post("/:id/deliver", ordersController.deliver);

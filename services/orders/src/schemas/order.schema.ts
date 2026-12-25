@@ -32,7 +32,15 @@ export type ListAllOrdersQuery = z.infer<typeof listAllOrdersQuerySchema>;
 
 export type CreateOrderInput = z.infer<typeof createOrderSchema>;
 
-export const ORDER_STATUSES = ["PENDING", "CONFIRMED", "REJECTED"] as const;
+// POST /orders/:id/ship (ECOM-36), from the admin app.
+export const shipOrderSchema = z.object({
+  carrier: z.string().trim().min(1).max(50),
+  trackingNumber: z.string().trim().min(1).max(100),
+});
+
+export type ShipOrderInput = z.infer<typeof shipOrderSchema>;
+
+export const ORDER_STATUSES = ["PENDING", "CONFIRMED", "REJECTED", "SHIPPED", "DELIVERED"] as const;
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
 
 // inventory's answer to an OrderCreated, from the stock_result topic

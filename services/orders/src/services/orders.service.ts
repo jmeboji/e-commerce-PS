@@ -3,7 +3,13 @@ import { prisma } from "../db/prisma.js";
 import { HttpError } from "../middleware/error-handler.js";
 import { getCartById, clearCart } from "../clients/cart.client.js";
 import { publishOrderCreated } from "../clients/sns.client.js";
-import type { CreateOrderInput, ListAllOrdersQuery, StockResultEvent } from "../schemas/order.schema.js";
+import type {
+  CreateOrderInput,
+  ListAllOrdersQuery,
+  OrderStatus,
+  ShipOrderInput,
+  StockResultEvent,
+} from "../schemas/order.schema.js";
 
 export async function createOrder(input: CreateOrderInput) {
   const cart = await getCartById(input.cartId);
@@ -105,4 +111,27 @@ export async function applyStockResult(event: StockResultEvent): Promise<boolean
   const { count } = await prisma.order.updateMany({ where: { id: event.orderId, status: "PENDING" }, data });
   if (count > 0) return true;
   return (await prisma.order.count({ where: { id: event.orderId } })) > 0;
+}
+
+// Moves an order on one step, only from the status it must be in: a
+// conditional update, so two admins clicking at once can't both apply it.
+// 404 for no such order; 409 (with the current status) when it's in any
+// other status, including already past this step.
+async function advance(id: string, from: OrderStatus, data: Prisma.OrderUpdateManyMutationInput & { status: OrderStatus }) {
+  const { count } = await prisma.order.updateMany({ where: { id, status: from }, data });
+  const order = await getOrder(id);
+  if (count === 0) {
+    throw new HttpError(409, `Order ${id} is ${order.status}; only a ${from} order can become ${data.status}`);
+  }
+  return order;
+}
+
+// ECOM-36: an admin sends a CONFIRMED order (stock reserved).
+export function shipOrder(id: string, { carrier, trackingNumber }: ShipOrderInput) {
+  return advance(id, "CONFIRMED", { status: "SHIPPED", carrier, trackingNumber, shippedAt: new Date() });
+}
+
+// ECOM-36: an admin records that a SHIPPED order arrived.
+export function deliverOrder(id: string) {
+  return advance(id, "SHIPPED", { status: "DELIVERED", deliveredAt: new Date() });
 }

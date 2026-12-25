@@ -9,18 +9,24 @@ datasource db {
 }
 
 model Order {
-  id        String      @id @default(uuid())
-  userId    String
+  id             String      @id @default(uuid())
+  userId         String
   // PENDING until inventory answers (ECOM-32), then CONFIRMED (stock
-  // reserved) or REJECTED (see shortages). Validated in code
+  // reserved) or REJECTED (see shortages). An admin then moves a CONFIRMED
+  // order to SHIPPED and SHIPPED to DELIVERED (ECOM-36). Validated in code
   // (src/schemas/order.schema.ts), not a DB enum.
-  status    String      @default("PENDING")
+  status         String      @default("PENDING")
   // REJECTED only: [{ productId, requested, available }] from inventory.
-  shortages Json?
-  total     Decimal     @db.Decimal(10, 2)
-  items     OrderItem[]
-  createdAt DateTime    @default(now())
-  updatedAt DateTime    @updatedAt
+  shortages      Json?
+  // Set when shipped (ECOM-36).
+  carrier        String?
+  trackingNumber String?
+  shippedAt      DateTime?
+  deliveredAt    DateTime?
+  total          Decimal     @db.Decimal(10, 2)
+  items          OrderItem[]
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
 
   @@index([userId])
 }
