@@ -1,6 +1,7 @@
 import type { NextFunction, Request, Response } from "express";
 import * as ordersService from "../services/orders.service.js";
 import {
+  cancelOrderSchema,
   createOrderSchema,
   listAllOrdersQuerySchema,
   listOrdersQuerySchema,
@@ -61,6 +62,16 @@ export async function deliver(req: Request, res: Response, next: NextFunction) {
   try {
     const { id } = orderIdParamSchema.parse(req.params);
     res.json(await ordersService.deliverOrder(id));
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function cancel(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { id } = orderIdParamSchema.parse(req.params);
+    const input = cancelOrderSchema.parse(req.body);
+    res.json(await ordersService.cancelOrder(id, input));
   } catch (err) {
     next(err);
   }

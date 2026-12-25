@@ -14,7 +14,8 @@ export interface OrderResponse {
   userId: string;
   // PENDING until inventory answers, then CONFIRMED or REJECTED (ECOM-32);
   // the shop's staff then mark it SHIPPED and DELIVERED (ECOM-36).
-  status: "PENDING" | "CONFIRMED" | "REJECTED" | "SHIPPED" | "DELIVERED";
+  // A CONFIRMED order can instead be CANCELLED (ECOM-37).
+  status: "PENDING" | "CONFIRMED" | "REJECTED" | "SHIPPED" | "DELIVERED" | "CANCELLED";
   // REJECTED only: what inventory couldn't cover.
   shortages: { productId: string; requested: number; available: number }[] | null;
   // Set once shipped.
@@ -22,6 +23,9 @@ export interface OrderResponse {
   trackingNumber: string | null;
   shippedAt: string | null;
   deliveredAt: string | null;
+  // Set once cancelled.
+  cancelledAt: string | null;
+  cancelledBy: "CUSTOMER" | "ADMIN" | null;
   total: string;
   items: OrderItemResponse[];
   createdAt: string;
@@ -51,4 +55,19 @@ export async function listOrdersForUser(userId: string): Promise<OrderResponse[]
   const res = await fetch(`${env.ORDERS_URL}/orders?userId=${encodeURIComponent(userId)}`, { cache: "no-store" });
   if (!res.ok) throw new Error(`Orders service responded with ${res.status}`);
   return (await res.json()) as OrderResponse[];
+}
+
+// ok: false with "conflict" when the order is no longer CONFIRMED (shipped,
+// or already cancelled), "unavailable" when orders couldn't reach
+// inventory and nothing changed.
+export async function cancelOrder(id: string): Promise<{ ok: true } | { ok: false; reason: "conflict" | "unavailable" }> {
+  const res = await fetch(`${env.ORDERS_URL}/orders/${id}/cancel`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ by: "CUSTOMER" }),
+  });
+  if (res.status === 409) return { ok: false, reason: "conflict" };
+  if (res.status === 503) return { ok: false, reason: "unavailable" };
+  if (!res.ok) throw new Error(`Orders service responded with ${res.status}`);
+  return { ok: true };
 }
