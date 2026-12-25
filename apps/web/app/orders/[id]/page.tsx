@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { CancelOrder } from "@/components/cancel-order";
 import { RefreshWhilePending } from "@/components/refresh-while-pending";
 import { getOrderById } from "@/lib/api/orders";
 import { getProductById } from "@/lib/api/products";
@@ -7,6 +8,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { getGuestId } from "@/lib/cart-session";
 import { formatPrice } from "@/lib/format";
 import { fromCents, toCents } from "@/lib/money";
+import { cancelOrderAction } from "../actions";
 
 const HEADINGS: Record<string, string> = {
   PENDING: "Order placed",
@@ -14,6 +16,7 @@ const HEADINGS: Record<string, string> = {
   REJECTED: "Sorry, we couldn't complete this order",
   SHIPPED: "Your order is on its way",
   DELIVERED: "Order delivered",
+  CANCELLED: "Order cancelled",
 };
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { dateStyle: "medium" });
 
@@ -72,6 +75,12 @@ export default async function OrderPage(props: PageProps<"/orders/[id]">) {
           Sent with {order.carrier}, tracking number <span className="font-mono">{order.trackingNumber}</span>.
         </p>
       )}
+      {order.status === "CANCELLED" && (
+        <p role="status" className="rounded-lg border border-black/10 p-4 dark:border-white/15">
+          {order.cancelledBy === "ADMIN" ? "We cancelled this order" : "You cancelled this order"}
+          {order.cancelledAt ? ` on ${day(order.cancelledAt)}` : ""}. Nothing will be sent.
+        </p>
+      )}
       <ul className="divide-y divide-black/10 border-y border-black/10 dark:divide-white/15 dark:border-white/15">
         {order.items.map((item, i) => {
           const product = products[i];
@@ -89,6 +98,7 @@ export default async function OrderPage(props: PageProps<"/orders/[id]">) {
         })}
       </ul>
       <p className="self-end text-lg font-semibold">Total {formatPrice(order.total)}</p>
+      {order.status === "CONFIRMED" && <CancelOrder action={cancelOrderAction.bind(null, order.id)} />}
       <Link href="/" className="underline">
         Continue shopping
       </Link>

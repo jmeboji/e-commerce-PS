@@ -3,6 +3,7 @@ import { prisma } from "./db/prisma.js";
 import { shutdownSnsClient } from "./clients/sns.client.js";
 import { shutdownSqsClient } from "./clients/sqs.client.js";
 import { startOrderPlacedConsumer } from "./consumers/order-placed.consumer.js";
+import { startOrderCancelledConsumer } from "./consumers/order-cancelled.consumer.js";
 import { startProductChangedConsumer } from "./consumers/product-changed.consumer.js";
 
 const controller = new AbortController();
@@ -17,8 +18,12 @@ process.on("SIGTERM", () => {
   controller.abort();
 });
 
-// Both queues, side by side; either loop stops on the same signal.
-Promise.all([startOrderPlacedConsumer(controller.signal), startProductChangedConsumer(controller.signal)])
+// All three queues, side by side; every loop stops on the same signal.
+Promise.all([
+  startOrderPlacedConsumer(controller.signal),
+  startProductChangedConsumer(controller.signal),
+  startOrderCancelledConsumer(controller.signal),
+])
   .then(async () => {
     // Without these, the SQS client's HTTP keep-alive pool and Prisma's DB
     // connection pool both stay open, and the process never exits on its

@@ -1,6 +1,6 @@
 import { Prisma, type StockReservation } from "../generated/prisma/index.js";
 import { prisma } from "../db/prisma.js";
-import type { OrderCreatedEvent, Shortage, StockResultEvent } from "../schemas/inventory.schema.js";
+import type { OrderCancelledEvent, OrderCreatedEvent, Shortage, StockResultEvent } from "../schemas/inventory.schema.js";
 
 // Thrown inside the reservation transaction to roll back every decrement
 // made so far, then caught to record the rejection.
@@ -94,4 +94,35 @@ export async function processOrderCreated(event: OrderCreatedEvent): Promise<Sto
 
 function loadReservation(orderId: string) {
   return prisma.stockReservation.findUniqueOrThrow({ where: { orderId } });
+}
+
+// Puts a cancelled order's stock back (ECOM-37). Moving the reservation
+// from RESERVED to RELEASED is a conditional update in the same transaction
+// as the increments, so a redelivered or duplicate cancellation returns
+// nothing a second time. Returns what happened, for logging and tests:
+// - "released": stock returned
+// - "already-released": a repeat; nothing changed
+// - "not-reserved": the order was rejected, or inventory never saw it, so
+//   there's no stock to return
+// A product deleted since the order has no stock row, and is skipped.
+export async function releaseReservation(event: OrderCancelledEvent): Promise<"released" | "already-released" | "not-reserved"> {
+  return prisma.$transaction(async (tx) => {
+    const { count } = await tx.stockReservation.updateMany({
+      where: { orderId: event.orderId, status: "RESERVED" },
+      data: { status: "RELEASED" },
+    });
+    if (count === 0) {
+      const reservation = await tx.stockReservation.findUnique({ where: { orderId: event.orderId } });
+      return reservation?.status === "RELEASED" ? "already-released" : "not-reserved";
+    }
+
+    const quantityByProductId = new Map<string, number>();
+    for (const item of event.items) {
+      quantityByProductId.set(item.productId, (quantityByProductId.get(item.productId) ?? 0) + item.quantity);
+    }
+    for (const [productId, quantity] of quantityByProductId) {
+      await tx.inventory.updateMany({ where: { productId }, data: { stock: { increment: quantity } } });
+    }
+    return "released";
+  });
 }

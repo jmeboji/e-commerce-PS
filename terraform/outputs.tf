@@ -33,3 +33,11 @@ output "stock_result_topic_arn" {
 output "orders_stock_result_queue_url" {
   value = aws_sqs_queue.orders_stock_result_queue.url
 }
+
+output "order_cancelled_topic_arn" {
+  value = aws_sns_topic.order_cancelled.arn
+}
+
+output "inventory_order_cancelled_queue_url" {
+  value = aws_sqs_queue.inventory_order_cancelled_queue.url
+}

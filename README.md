@@ -169,6 +169,9 @@ LocalStack emulates SQS/SNS on `http://localhost:4566`. Resources are provisione
 | SQS Queue (DLQ) | `local-inventory-product-changed-dlq` | Failed stock row creates/removes (after 3 receives) |
 | SNS Topic | `local-inventory-stock-result-topic` | Published to by `inventory` with each order's outcome: reserved or rejected |
 | SQS Queue | `local-orders-stock-result-queue` | Consumed by `orders` to move each order to CONFIRMED or REJECTED |
+| SNS Topic | `local-orders-order-cancelled-topic` | Published by `orders` when a confirmed order is cancelled |
+| SQS Queue | `local-inventory-order-cancelled-queue` | Consumed by `inventory` to return a cancelled order's stock |
+| SQS Queue (DLQ) | `local-inventory-order-cancelled-dlq` | Failed stock returns (after 3 receives) |
 | SQS Queue (DLQ) | `local-orders-stock-result-dlq` | Failed status updates (after 3 receives) |
 
 `local-orders-order-placed-topic` fans out to both the inventory and email queues with raw message delivery enabled (consumers get the plain event JSON, not an SNS-wrapped envelope). `orders` publishes; `inventory` and `notifications` each run a worker (`pnpm worker:dev`) that long-polls its own queue.
@@ -176,6 +179,8 @@ LocalStack emulates SQS/SNS on `http://localhost:4566`. Resources are provisione
 `inventory` answers every `OrderCreated` on `local-inventory-stock-result-topic`: `reserved` (stock decremented for every item) or `rejected` (nothing decremented; lists what was short). Running out of stock is a normal outcome, not an error, so those orders don't end up in the DLQ. The outcome is stored per order, so a repeat delivery re-announces it without touching stock again. `orders` runs a worker too (`pnpm worker:dev`) that moves each order from `PENDING` to `CONFIRMED` or `REJECTED` (keeping the shortages); only a `PENDING` order changes, so duplicates are harmless.
 
 After that, an admin ships a `CONFIRMED` order from its page in the admin app (carrier and tracking number; `POST /orders/:id/ship`) and later marks it delivered (`POST /orders/:id/deliver`). Each step only applies from the status before it, so a stale page or a double click gets a 409 instead of changing the order twice. The shop's order page shows the tracking details.
+
+A `CONFIRMED` order can instead be cancelled, by the shopper from their order page or by an admin (`POST /orders/:id/cancel` with `by`). `PENDING` orders can't be cancelled; that state only lasts seconds, and waiting means the stock has definitely been reserved. `orders` changes the status and publishes `OrderCancelled` (with the items) in one transaction, so if the publish fails nothing changes and the cancel can be retried. `inventory` moves the reservation from `RESERVED` to `RELEASED` and adds the stock back in one transaction, so a repeat delivery returns nothing extra.
 
 `local-products-product-changed-topic` fans out to two queues the same way. `products` publishes on every create/update/delete. `inventory`'s worker creates a stock row on `created` (with the product's `initialStock`, never overwriting an existing row) and removes it on `deleted`. `recommendations` runs a Python consumer (`python -m src.worker` — this service isn't Node, so no `pnpm worker:dev`) that keeps `product_embeddings` in sync in real time. `scripts/ingest_products.py` is a separate backfill/recovery tool for seeding or repairing the embedding index, not part of this real-time flow — see its own docstring.
 

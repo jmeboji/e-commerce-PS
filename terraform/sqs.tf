@@ -70,3 +70,17 @@ resource "aws_sqs_queue" "orders_stock_result_queue" {
     maxReceiveCount     = local.max_receive_count
   })
 }
+
+# inventory hears each cancelled order (ECOM-37) and puts its stock back.
+resource "aws_sqs_queue" "inventory_order_cancelled_dlq" {
+  name = "local-inventory-order-cancelled-dlq"
+}
+
+resource "aws_sqs_queue" "inventory_order_cancelled_queue" {
+  name = "local-inventory-order-cancelled-queue"
+
+  redrive_policy = jsonencode({
+    deadLetterTargetArn = aws_sqs_queue.inventory_order_cancelled_dlq.arn
+    maxReceiveCount     = local.max_receive_count
+  })
+}

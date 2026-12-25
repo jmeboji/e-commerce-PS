@@ -51,3 +51,17 @@ resource "aws_sns_topic_subscription" "orders_stock_result" {
 
   raw_message_delivery = true
 }
+
+# A customer or admin cancelled a confirmed order (ECOM-37); inventory
+# subscribes and returns the order's stock.
+resource "aws_sns_topic" "order_cancelled" {
+  name = "local-orders-order-cancelled-topic"
+}
+
+resource "aws_sns_topic_subscription" "inventory_order_cancelled" {
+  topic_arn = aws_sns_topic.order_cancelled.arn
+  protocol  = "sqs"
+  endpoint  = aws_sqs_queue.inventory_order_cancelled_queue.arn
+
+  raw_message_delivery = true
+}
