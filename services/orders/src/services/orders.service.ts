@@ -2,8 +2,9 @@ import { Prisma } from "../generated/prisma/index.js";
 import { prisma } from "../db/prisma.js";
 import { HttpError } from "../middleware/error-handler.js";
 import { getCartById, clearCart } from "../clients/cart.client.js";
-import { publishOrderCreated } from "../clients/sns.client.js";
+import { publishOrderCancelled, publishOrderCreated } from "../clients/sns.client.js";
 import type {
+  CancelOrderInput,
   CreateOrderInput,
   ListAllOrdersQuery,
   OrderStatus,
@@ -134,4 +135,36 @@ export function shipOrder(id: string, { carrier, trackingNumber }: ShipOrderInpu
 // ECOM-36: an admin records that a SHIPPED order arrived.
 export function deliverOrder(id: string) {
   return advance(id, "SHIPPED", { status: "DELIVERED", deliveredAt: new Date() });
+}
+
+// ECOM-37: cancels a CONFIRMED order (stock reserved, not yet shipped) and
+// tells inventory to return its stock. Only CONFIRMED: a PENDING order's
+// stock may be mid-reservation (that state lasts seconds), and a shipped
+// one has left. The status change and the publish happen in one
+// transaction: the conditional update locks the row, so a concurrent ship
+// waits and then finds it no longer CONFIRMED; if the publish fails the
+// cancellation rolls back (503) and can simply be tried again.
+export async function cancelOrder(id: string, { by }: CancelOrderInput) {
+  await prisma.$transaction(async (tx) => {
+    const { count } = await tx.order.updateMany({
+      where: { id, status: "CONFIRMED" },
+      data: { status: "CANCELLED", cancelledAt: new Date(), cancelledBy: by },
+    });
+    if (count === 0) {
+      const order = await tx.order.findUnique({ where: { id } });
+      if (!order) throw new HttpError(404, `Order ${id} not found`);
+      throw new HttpError(409, `Order ${id} is ${order.status}; only a CONFIRMED order can be cancelled`);
+    }
+    const items = await tx.orderItem.findMany({ where: { orderId: id } });
+    try {
+      await publishOrderCancelled({
+        orderId: id,
+        items: items.map((item) => ({ productId: item.productId, quantity: item.quantity })),
+      });
+    } catch (err) {
+      console.error(`Failed to publish OrderCancelled for order ${id}; not cancelling:`, err);
+      throw new HttpError(503, "Couldn't cancel the order right now; try again");
+    }
+  });
+  return getOrder(id);
 }

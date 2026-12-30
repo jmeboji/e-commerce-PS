@@ -5,6 +5,7 @@ const STYLES: Record<OrderResponse["status"], { label: string; className: string
   CONFIRMED: { label: "Confirmed", className: "bg-green-600/15 text-green-700 dark:text-green-400" },
   REJECTED: { label: "Rejected", className: "bg-red-600/15 text-red-700 dark:text-red-400" },
   SHIPPED: { label: "Shipped", className: "bg-blue-600/15 text-blue-700 dark:text-blue-400" },
+  CANCELLED: { label: "Cancelled", className: "bg-amber-600/15 text-amber-700 dark:text-amber-400" },
   DELIVERED: { label: "Delivered", className: "bg-violet-600/15 text-violet-700 dark:text-violet-400" },
 };
 

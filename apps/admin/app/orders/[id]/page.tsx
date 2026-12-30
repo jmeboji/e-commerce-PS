@@ -5,9 +5,9 @@ import { getProduct } from "@/lib/api/products";
 import { requireAdmin } from "@/lib/auth";
 import { describeCustomers } from "@/lib/customers";
 import { OrderStatusBadge } from "@/components/order-status-badge";
-import { DeliverOrderButton, ShipOrderForm } from "@/components/order-shipping";
+import { CancelOrderButton, DeliverOrderButton, ShipOrderForm } from "@/components/order-shipping";
 import { formatPrice } from "@/lib/format";
-import { deliverOrderAction, shipOrderAction } from "../actions";
+import { cancelOrderAction, deliverOrderAction, shipOrderAction } from "../actions";
 
 const when = (iso: string) => new Date(iso).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
 
@@ -55,7 +55,18 @@ export default async function OrderPage({ params }: PageProps<"/orders/[id]">) {
           </ul>
         </div>
       )}
-      {order.status === "CONFIRMED" && <ShipOrderForm action={shipOrderAction.bind(null, order.id)} />}
+      {order.status === "CONFIRMED" && (
+        <>
+          <ShipOrderForm action={shipOrderAction.bind(null, order.id)} />
+          <CancelOrderButton action={cancelOrderAction.bind(null, order.id)} />
+        </>
+      )}
+      {order.status === "CANCELLED" && (
+        <p className="rounded-lg border border-amber-600/40 p-4 text-sm">
+          Cancelled by {order.cancelledBy === "ADMIN" ? "an admin" : "the customer"}
+          {order.cancelledAt ? ` on ${when(order.cancelledAt)}` : ""}. Its stock was returned to inventory.
+        </p>
+      )}
       {(order.status === "SHIPPED" || order.status === "DELIVERED") && (
         <div className="flex flex-col gap-3 rounded-lg border border-black/10 p-4 text-sm dark:border-white/15">
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">

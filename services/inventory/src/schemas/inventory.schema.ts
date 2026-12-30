@@ -19,6 +19,18 @@ export const orderCreatedEventSchema = z.object({
 
 export type OrderCreatedEvent = z.infer<typeof orderCreatedEventSchema>;
 
+// OrderCancelled, from orders (ECOM-37): only a CONFIRMED order (stock
+// reserved) can be cancelled. Carries the items, since a reservation
+// doesn't record them.
+export const orderCancelledEventSchema = z.object({
+  orderId: z.string().uuid(),
+  items: z
+    .array(z.object({ productId: z.string().uuid(), quantity: z.number().int().positive() }))
+    .min(1),
+});
+
+export type OrderCancelledEvent = z.infer<typeof orderCancelledEventSchema>;
+
 // Inventory's answer to an OrderCreated, published on the stock_result
 // topic (ECOM-31). available is 0 for a product with no stock record.
 export const shortageSchema = z.object({

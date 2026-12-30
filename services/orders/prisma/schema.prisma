@@ -13,7 +13,9 @@ model Order {
   userId         String
   // PENDING until inventory answers (ECOM-32), then CONFIRMED (stock
   // reserved) or REJECTED (see shortages). An admin then moves a CONFIRMED
-  // order to SHIPPED and SHIPPED to DELIVERED (ECOM-36). Validated in code
+  // order to SHIPPED and SHIPPED to DELIVERED (ECOM-36). A CONFIRMED order
+  // can instead be CANCELLED, by the customer or an admin (ECOM-37), which
+  // returns its stock. Validated in code
   // (src/schemas/order.schema.ts), not a DB enum.
   status         String      @default("PENDING")
   // REJECTED only: [{ productId, requested, available }] from inventory.
@@ -23,6 +25,9 @@ model Order {
   trackingNumber String?
   shippedAt      DateTime?
   deliveredAt    DateTime?
+  // Set when cancelled (ECOM-37): "CUSTOMER" or "ADMIN".
+  cancelledAt    DateTime?
+  cancelledBy    String?
   total          Decimal     @db.Decimal(10, 2)
   items          OrderItem[]
   createdAt      DateTime    @default(now())

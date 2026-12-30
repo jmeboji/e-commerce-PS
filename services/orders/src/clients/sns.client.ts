@@ -39,3 +39,20 @@ export async function publishOrderCreated(
     );
   }
 }
+
+export interface OrderCancelledEvent {
+  orderId: string;
+  items: Array<{ productId: string; quantity: number }>;
+}
+
+// Throws on failure, unlike publishOrderCreated: cancelOrder publishes
+// inside its transaction, so a failed publish rolls the cancellation back
+// instead of leaving a cancelled order whose stock never returns.
+export async function publishOrderCancelled(event: OrderCancelledEvent): Promise<void> {
+  await snsClient.send(
+    new PublishCommand({
+      TopicArn: env.ORDER_CANCELLED_TOPIC_ARN,
+      Message: JSON.stringify(event),
+    }),
+  );
+}

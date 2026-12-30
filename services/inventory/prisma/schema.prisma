@@ -25,6 +25,8 @@ model ProcessedMessage {
 enum ReservationStatus {
   RESERVED
   REJECTED
+  // RESERVED, then the order was cancelled and its stock put back (ECOM-37).
+  RELEASED
 }
 
 // The outcome of one order (ECOM-31). Written in the same transaction as
