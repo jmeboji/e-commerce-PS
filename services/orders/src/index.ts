@@ -3,6 +3,6 @@ import { createApp } from "./app.js";
 
 const app = createApp();
 
-app.listen(env.PORT, () => {
-  console.log(`orders service listening on port ${env.PORT}`);
+app.listen(env.PORT, env.HOST, () => {
+  console.log(`orders service listening on http://${env.HOST}:${env.PORT}`);
 });

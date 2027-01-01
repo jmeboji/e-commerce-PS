@@ -47,6 +47,8 @@ pnpm docker:up         # start Postgres + LocalStack (see docker-compose.yml)
 pnpm infra:apply       # provision the SQS/SNS topology into the now-running LocalStack
 ```
 
+Everything listens on `127.0.0.1` only: the services, the shop and admin app, and Docker's Postgres and LocalStack ports. Other devices on your network can't reach them. That matters while the services have no authentication between them, and the database uses a dev password. To try the shop from a phone on the same network, start just the shop with `pnpm --dir apps/web exec next start -H 0.0.0.0` for that session. The browser only ever talks to the shop, and the shop calls the services from the server, so they can stay local. Each service also reads a `HOST` setting (default `127.0.0.1`) if one ever needs opening up.
+
 Then, per service (example: `users`):
 
 ```bash
