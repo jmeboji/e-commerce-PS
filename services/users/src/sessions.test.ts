@@ -1,11 +1,11 @@
 import "dotenv/config";
 import { createHash, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
-import request from "supertest";
 import { createApp } from "./app.js";
+import { as, TEST_API_TOKENS } from "./test-callers.js";
 import { prisma } from "./db/prisma.js";
 
-const app = createApp();
+const app = createApp({ apiTokens: TEST_API_TOKENS });
 const PASSWORD = "a-long-enough-password";
 
 let userId: string;
@@ -13,7 +13,7 @@ let email: string;
 
 beforeEach(async () => {
   email = `user-${randomUUID()}@example.com`;
-  const res = await request(app).post("/users").send({ email, name: "Ada", password: PASSWORD });
+  const res = await as(app, "shop").post("/users").send({ email, name: "Ada", password: PASSWORD });
   userId = res.body.id;
 });
 
@@ -30,7 +30,7 @@ afterAll(async () => {
 // A fresh clientIp per login keeps these tests clear of the per-IP login
 // limit, which would otherwise build up across runs from one machine.
 const login = (body: Record<string, unknown>) =>
-  request(app).post("/sessions").send({ clientIp: `test-${randomUUID()}`, ...body });
+  as(app, "shop").post("/sessions").send({ clientIp: `test-${randomUUID()}`, ...body });
 const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
 
 describe("POST /sessions", () => {
@@ -81,7 +81,7 @@ describe("GET /sessions/current", () => {
   it("returns the logged-in user for a valid token", async () => {
     const { body } = await login({ email, password: PASSWORD });
 
-    const res = await request(app).get("/sessions/current").set(bearer(body.token));
+    const res = await as(app, "shop").get("/sessions/current").set(bearer(body.token));
 
     expect(res.status).toBe(200);
     expect(res.body.user).toMatchObject({ id: userId, email });
@@ -93,7 +93,7 @@ describe("GET /sessions/current", () => {
     ["an unknown token", bearer("unknown-token")],
     ["a malformed header", { Authorization: "Basic abc" }],
   ])("returns 401 for %s", async (_label, headers) => {
-    const res = await request(app).get("/sessions/current").set(headers);
+    const res = await as(app, "shop").get("/sessions/current").set(headers);
     expect(res.status).toBe(401);
   });
 
@@ -101,7 +101,7 @@ describe("GET /sessions/current", () => {
     const { body } = await login({ email, password: PASSWORD });
     await prisma.session.updateMany({ where: { userId }, data: { expiresAt: new Date(Date.now() - 1000) } });
 
-    const res = await request(app).get("/sessions/current").set(bearer(body.token));
+    const res = await as(app, "shop").get("/sessions/current").set(bearer(body.token));
 
     expect(res.status).toBe(401);
     expect(await prisma.session.count({ where: { userId } })).toBe(0);
@@ -113,18 +113,18 @@ describe("DELETE /sessions/current", () => {
     const first = await login({ email, password: PASSWORD });
     const second = await login({ email, password: PASSWORD });
 
-    const res = await request(app).delete("/sessions/current").set(bearer(first.body.token));
+    const res = await as(app, "shop").delete("/sessions/current").set(bearer(first.body.token));
     expect(res.status).toBe(204);
 
-    expect((await request(app).get("/sessions/current").set(bearer(first.body.token))).status).toBe(401);
-    expect((await request(app).get("/sessions/current").set(bearer(second.body.token))).status).toBe(200);
+    expect((await as(app, "shop").get("/sessions/current").set(bearer(first.body.token))).status).toBe(401);
+    expect((await as(app, "shop").get("/sessions/current").set(bearer(second.body.token))).status).toBe(200);
   });
 
   it("is idempotent for a token that's already logged out", async () => {
     const { body } = await login({ email, password: PASSWORD });
-    await request(app).delete("/sessions/current").set(bearer(body.token));
+    await as(app, "shop").delete("/sessions/current").set(bearer(body.token));
 
-    const res = await request(app).delete("/sessions/current").set(bearer(body.token));
+    const res = await as(app, "shop").delete("/sessions/current").set(bearer(body.token));
     expect(res.status).toBe(204);
   });
 });
@@ -132,9 +132,9 @@ describe("DELETE /sessions/current", () => {
 describe("deleting a user", () => {
   it("ends their sessions", async () => {
     const { body } = await login({ email, password: PASSWORD });
-    await request(app).delete(`/users/${userId}`);
+    await as(app, "admin").delete(`/users/${userId}`);
 
-    const res = await request(app).get("/sessions/current").set(bearer(body.token));
+    const res = await as(app, "shop").get("/sessions/current").set(bearer(body.token));
     expect(res.status).toBe(401);
   });
 });

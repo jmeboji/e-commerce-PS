@@ -13,4 +13,6 @@ export const env = {
   RECOMMENDATIONS_URL: requireEnv("NEXT_PUBLIC_RECOMMENDATIONS_URL"),
   INVENTORY_URL: requireEnv("NEXT_PUBLIC_INVENTORY_URL"),
   USERS_URL: requireEnv("NEXT_PUBLIC_USERS_URL"),
+  // No NEXT_PUBLIC_ prefix: a secret, never sent to the browser.
+  SERVICE_TOKEN: requireEnv("SERVICE_TOKEN"),
 };

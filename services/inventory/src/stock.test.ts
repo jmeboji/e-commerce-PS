@@ -1,12 +1,12 @@
 import "dotenv/config";
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
-import request from "supertest";
 import { createApp } from "./app.js";
+import { as, TEST_API_TOKENS } from "./test-callers.js";
 import { prisma } from "./db/prisma.js";
 import { processProductChanged } from "./services/stock.service.js";
 
-const app = createApp();
+const app = createApp({ apiTokens: TEST_API_TOKENS });
 const productIds: string[] = [];
 const messageIds: string[] = [];
 const newProductId = () => {
@@ -35,8 +35,8 @@ describe("PUT /inventory/:productId", () => {
   it("creates a row, then sets an absolute stock level", async () => {
     const productId = newProductId();
 
-    const created = await request(app).put(`/inventory/${productId}`).send({ stock: 12 });
-    const updated = await request(app).put(`/inventory/${productId}`).send({ stock: 5 });
+    const created = await as(app, "admin").put(`/inventory/${productId}`).send({ stock: 12 });
+    const updated = await as(app, "admin").put(`/inventory/${productId}`).send({ stock: 5 });
 
     expect(created.status).toBe(200);
     expect(created.body).toEqual({ productId, stock: 12 });
@@ -44,12 +44,12 @@ describe("PUT /inventory/:productId", () => {
   });
 
   it.each([-1, 1.5, "3", 1_000_001])("rejects stock %j with a 400", async (stock) => {
-    const res = await request(app).put(`/inventory/${newProductId()}`).send({ stock });
+    const res = await as(app, "admin").put(`/inventory/${newProductId()}`).send({ stock });
     expect(res.status).toBe(400);
   });
 
   it("rejects a non-uuid product id with a 400", async () => {
-    const res = await request(app).put("/inventory/nope").send({ stock: 1 });
+    const res = await as(app, "admin").put("/inventory/nope").send({ stock: 1 });
     expect(res.status).toBe(400);
   });
 });
@@ -57,19 +57,19 @@ describe("PUT /inventory/:productId", () => {
 describe("GET /inventory", () => {
   it("returns one product's stock, or 404 without a row", async () => {
     const productId = newProductId();
-    await request(app).put(`/inventory/${productId}`).send({ stock: 7 });
+    await as(app, "admin").put(`/inventory/${productId}`).send({ stock: 7 });
 
-    expect((await request(app).get(`/inventory/${productId}`)).body).toEqual({ productId, stock: 7 });
-    expect((await request(app).get(`/inventory/${randomUUID()}`)).status).toBe(404);
+    expect((await as(app, "admin").get(`/inventory/${productId}`)).body).toEqual({ productId, stock: 7 });
+    expect((await as(app, "admin").get(`/inventory/${randomUUID()}`)).status).toBe(404);
   });
 
   it("lists several products' stock, leaving out ones without a row", async () => {
     const a = newProductId();
     const b = newProductId();
-    await request(app).put(`/inventory/${a}`).send({ stock: 1 });
-    await request(app).put(`/inventory/${b}`).send({ stock: 2 });
+    await as(app, "admin").put(`/inventory/${a}`).send({ stock: 1 });
+    await as(app, "admin").put(`/inventory/${b}`).send({ stock: 2 });
 
-    const res = await request(app).get("/inventory").query({ productIds: [a, b, randomUUID()].join(",") });
+    const res = await as(app, "admin").get("/inventory").query({ productIds: [a, b, randomUUID()].join(",") });
 
     expect(res.status).toBe(200);
     expect(res.body).toEqual(expect.arrayContaining([{ productId: a, stock: 1 }, { productId: b, stock: 2 }]));
@@ -77,8 +77,8 @@ describe("GET /inventory", () => {
   });
 
   it("rejects a list without productIds, or with a bad id", async () => {
-    expect((await request(app).get("/inventory")).status).toBe(400);
-    expect((await request(app).get("/inventory").query({ productIds: "nope" })).status).toBe(400);
+    expect((await as(app, "admin").get("/inventory")).status).toBe(400);
+    expect((await as(app, "admin").get("/inventory").query({ productIds: "nope" })).status).toBe(400);
   });
 });
 
@@ -100,7 +100,7 @@ describe("processProductChanged", () => {
   it("created never overwrites an existing row (redelivery, backfill)", async () => {
     const productId = newProductId();
     await processProductChanged(newMessageId(), { eventType: "created", productId, initialStock: 25 });
-    await request(app).put(`/inventory/${productId}`).send({ stock: 3 });
+    await as(app, "admin").put(`/inventory/${productId}`).send({ stock: 3 });
 
     await processProductChanged(newMessageId(), { eventType: "created", productId, initialStock: 25 });
     expect(await stockOf(productId)).toBe(3);

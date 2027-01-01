@@ -1,7 +1,7 @@
 import type { NextFunction, Request, Response } from "express";
+import { callerOf } from "../middleware/auth.js";
 import * as ordersService from "../services/orders.service.js";
 import {
-  cancelOrderSchema,
   createOrderSchema,
   listAllOrdersQuerySchema,
   listOrdersQuerySchema,
@@ -70,8 +70,9 @@ export async function deliver(req: Request, res: Response, next: NextFunction) {
 export async function cancel(req: Request, res: Response, next: NextFunction) {
   try {
     const { id } = orderIdParamSchema.parse(req.params);
-    const input = cancelOrderSchema.parse(req.body);
-    res.json(await ordersService.cancelOrder(id, input));
+    // Who cancelled comes from who's calling, not from the request.
+    const by = callerOf(res) === "admin" ? "ADMIN" : "CUSTOMER";
+    res.json(await ordersService.cancelOrder(id, { by }));
   } catch (err) {
     next(err);
   }

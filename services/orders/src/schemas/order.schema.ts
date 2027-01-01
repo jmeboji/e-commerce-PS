@@ -41,12 +41,9 @@ export const shipOrderSchema = z.object({
 export type ShipOrderInput = z.infer<typeof shipOrderSchema>;
 
 // POST /orders/:id/cancel (ECOM-37). The shop checks the order is the
-// shopper's before calling; the admin app checks the caller is an admin.
-export const cancelOrderSchema = z.object({
-  by: z.enum(["CUSTOMER", "ADMIN"]),
-});
-
-export type CancelOrderInput = z.infer<typeof cancelOrderSchema>;
+// shopper's before calling; the admin app checks the user is an admin. Who
+// cancelled is taken from the calling app's token (ECOM-39).
+export type CancelOrderInput = { by: "CUSTOMER" | "ADMIN" };
 
 export const ORDER_STATUSES = ["PENDING", "CONFIRMED", "REJECTED", "SHIPPED", "DELIVERED", "CANCELLED"] as const;
 export type OrderStatus = (typeof ORDER_STATUSES)[number];

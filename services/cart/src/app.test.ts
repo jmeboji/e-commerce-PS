@@ -1,8 +1,8 @@
 import "dotenv/config";
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import request from "supertest";
 import { createApp } from "./app.js";
+import { as, TEST_API_TOKENS } from "./test-callers.js";
 import { prisma } from "./db/prisma.js";
 import * as productsClient from "./clients/products.client.js";
 import type { ProductResponse } from "./clients/products.client.js";
@@ -11,12 +11,12 @@ vi.mock("./clients/products.client.js");
 
 const getProductByIdMock = vi.mocked(productsClient.getProductById);
 
-const app = createApp();
+const app = createApp({ apiTokens: TEST_API_TOKENS });
 
 describe("POST /carts", () => {
   it("creates a new cart and returns it", async () => {
     const userId = `guest-${randomUUID()}`;
-    const res = await request(app).post("/carts").send({ userId });
+    const res = await as(app, "shop").post("/carts").send({ userId });
 
     expect(res.status).toBe(201);
     expect(res.body).toMatchObject({ userId, items: [] });
@@ -27,13 +27,13 @@ describe("POST /carts", () => {
 
   it("returns the existing cart, with its items, when the user already has one", async () => {
     const userId = `guest-${randomUUID()}`;
-    const first = await request(app).post("/carts").send({ userId });
+    const first = await as(app, "shop").post("/carts").send({ userId });
     const productId = randomUUID();
     await prisma.cartItem.create({
       data: { cartId: first.body.id, productId, quantity: 2, price: "9.99" },
     });
 
-    const second = await request(app).post("/carts").send({ userId });
+    const second = await as(app, "shop").post("/carts").send({ userId });
 
     expect(second.status).toBe(200);
     expect(second.body.id).toBe(first.body.id);
@@ -45,7 +45,7 @@ describe("POST /carts", () => {
   it("creates exactly one cart for concurrent requests from the same user", async () => {
     const userId = `guest-${randomUUID()}`;
     const responses = await Promise.all(
-      Array.from({ length: 5 }, () => request(app).post("/carts").send({ userId })),
+      Array.from({ length: 5 }, () => as(app, "shop").post("/carts").send({ userId })),
     );
 
     expect(responses.map((r) => r.status).sort()).toEqual([200, 200, 200, 200, 201]);
@@ -56,7 +56,7 @@ describe("POST /carts", () => {
   });
 
   it("rejects a missing userId", async () => {
-    const res = await request(app).post("/carts").send({});
+    const res = await as(app, "shop").post("/carts").send({});
     expect(res.status).toBe(400);
   });
 });
@@ -90,7 +90,7 @@ describe("POST /carts/:cartId/items", () => {
     };
     getProductByIdMock.mockResolvedValueOnce(product);
 
-    const res = await request(app)
+    const res = await as(app, "shop")
       .post(`/carts/${cartId}/items`)
       .send({ productId: product.id, quantity: 2 });
 
@@ -122,7 +122,7 @@ describe("GET /carts/:cartId", () => {
       data: { cartId, productId, quantity: 1, price: "5.00" },
     });
 
-    const res = await request(app).get(`/carts/${cartId}`);
+    const res = await as(app, "shop").get(`/carts/${cartId}`);
 
     expect(res.status).toBe(200);
     expect(res.body.id).toBe(cartId);
@@ -131,7 +131,7 @@ describe("GET /carts/:cartId", () => {
   });
 
   it("returns 404 for an unknown cart", async () => {
-    const res = await request(app).get(`/carts/${randomUUID()}`);
+    const res = await as(app, "shop").get(`/carts/${randomUUID()}`);
     expect(res.status).toBe(404);
   });
 });
@@ -153,16 +153,16 @@ describe("DELETE /carts/:cartId/items", () => {
       data: { cartId, productId: randomUUID(), quantity: 2, price: "9.99" },
     });
 
-    const res = await request(app).delete(`/carts/${cartId}/items`);
+    const res = await as(app, "shop").delete(`/carts/${cartId}/items`);
     expect(res.status).toBe(204);
 
-    const followUp = await request(app).get(`/carts/${cartId}`);
+    const followUp = await as(app, "shop").get(`/carts/${cartId}`);
     expect(followUp.status).toBe(200);
     expect(followUp.body.items).toEqual([]);
   });
 
   it("returns 404 for an unknown cart", async () => {
-    const res = await request(app).delete(`/carts/${randomUUID()}/items`);
+    const res = await as(app, "shop").delete(`/carts/${randomUUID()}/items`);
     expect(res.status).toBe(404);
   });
 });
@@ -184,21 +184,21 @@ describe("PATCH /carts/:cartId/items/:productId", () => {
   });
 
   it("sets the quantity (absolute, not an increment) over real HTTP", async () => {
-    const res = await request(app).patch(`/carts/${cartId}/items/${productId}`).send({ quantity: 5 });
+    const res = await as(app, "shop").patch(`/carts/${cartId}/items/${productId}`).send({ quantity: 5 });
 
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ cartId, productId, quantity: 5 });
   });
 
   it("keeps the price snapshot and doesn't call products", async () => {
-    const res = await request(app).patch(`/carts/${cartId}/items/${productId}`).send({ quantity: 1 });
+    const res = await as(app, "shop").patch(`/carts/${cartId}/items/${productId}`).send({ quantity: 1 });
 
     expect(res.body.price).toBe("9.99");
     expect(getProductByIdMock).not.toHaveBeenCalled();
   });
 
   it.each([0, -1, 1.5, "3"])("rejects quantity %j with a 400", async (quantity) => {
-    const res = await request(app).patch(`/carts/${cartId}/items/${productId}`).send({ quantity });
+    const res = await as(app, "shop").patch(`/carts/${cartId}/items/${productId}`).send({ quantity });
 
     expect(res.status).toBe(400);
     const item = await prisma.cartItem.findUniqueOrThrow({ where: { cartId_productId: { cartId, productId } } });
@@ -206,18 +206,18 @@ describe("PATCH /carts/:cartId/items/:productId", () => {
   });
 
   it("rejects a non-uuid productId with a 400", async () => {
-    const res = await request(app).patch(`/carts/${cartId}/items/not-a-uuid`).send({ quantity: 1 });
+    const res = await as(app, "shop").patch(`/carts/${cartId}/items/not-a-uuid`).send({ quantity: 1 });
     expect(res.status).toBe(400);
   });
 
   it("returns 404 for an unknown cart", async () => {
-    const res = await request(app).patch(`/carts/${randomUUID()}/items/${productId}`).send({ quantity: 1 });
+    const res = await as(app, "shop").patch(`/carts/${randomUUID()}/items/${productId}`).send({ quantity: 1 });
     expect(res.status).toBe(404);
     expect(res.body.error).toMatch(/^Cart .* not found$/);
   });
 
   it("returns 404 for a product that isn't in the cart", async () => {
-    const res = await request(app).patch(`/carts/${cartId}/items/${randomUUID()}`).send({ quantity: 1 });
+    const res = await as(app, "shop").patch(`/carts/${cartId}/items/${randomUUID()}`).send({ quantity: 1 });
     expect(res.status).toBe(404);
     expect(res.body.error).toMatch(/is not in cart/);
   });
@@ -246,28 +246,28 @@ describe("DELETE /carts/:cartId/items/:productId", () => {
   });
 
   it("removes only that item over real HTTP", async () => {
-    const res = await request(app).delete(`/carts/${cartId}/items/${productId}`);
+    const res = await as(app, "shop").delete(`/carts/${cartId}/items/${productId}`);
     expect(res.status).toBe(204);
 
-    const followUp = await request(app).get(`/carts/${cartId}`);
+    const followUp = await as(app, "shop").get(`/carts/${cartId}`);
     expect(followUp.body.items).toEqual([expect.objectContaining({ productId: otherProductId })]);
   });
 
   it("returns 404 when the item was already removed", async () => {
-    await request(app).delete(`/carts/${cartId}/items/${productId}`);
-    const res = await request(app).delete(`/carts/${cartId}/items/${productId}`);
+    await as(app, "shop").delete(`/carts/${cartId}/items/${productId}`);
+    const res = await as(app, "shop").delete(`/carts/${cartId}/items/${productId}`);
     expect(res.status).toBe(404);
     expect(res.body.error).toMatch(/is not in cart/);
   });
 
   it("returns 404 for an unknown cart", async () => {
-    const res = await request(app).delete(`/carts/${randomUUID()}/items/${productId}`);
+    const res = await as(app, "shop").delete(`/carts/${randomUUID()}/items/${productId}`);
     expect(res.status).toBe(404);
     expect(res.body.error).toMatch(/^Cart .* not found$/);
   });
 
   it("rejects a non-uuid productId with a 400", async () => {
-    const res = await request(app).delete(`/carts/${cartId}/items/not-a-uuid`);
+    const res = await as(app, "shop").delete(`/carts/${cartId}/items/not-a-uuid`);
     expect(res.status).toBe(400);
   });
 });
@@ -300,7 +300,7 @@ describe("POST /carts/:cartId/merge", () => {
   });
 
   it("moves the source's items into the target and deletes the source", async () => {
-    const res = await request(app).post(`/carts/${targetId}/merge`).send({ sourceCartId: sourceId });
+    const res = await as(app, "shop").post(`/carts/${targetId}/merge`).send({ sourceCartId: sourceId });
 
     expect(res.status).toBe(200);
     expect(res.body.id).toBe(targetId);
@@ -318,7 +318,7 @@ describe("POST /carts/:cartId/merge", () => {
 
   it("moves each item exactly once under concurrent merges of the same source", async () => {
     const responses = await Promise.all(
-      Array.from({ length: 3 }, () => request(app).post(`/carts/${targetId}/merge`).send({ sourceCartId: sourceId })),
+      Array.from({ length: 3 }, () => as(app, "shop").post(`/carts/${targetId}/merge`).send({ sourceCartId: sourceId })),
     );
 
     expect(responses.map((r) => r.status).sort()).toEqual([200, 404, 404]);
@@ -329,8 +329,8 @@ describe("POST /carts/:cartId/merge", () => {
   });
 
   it("returns 404 for an unknown source or target", async () => {
-    const unknownSource = await request(app).post(`/carts/${targetId}/merge`).send({ sourceCartId: randomUUID() });
-    const unknownTarget = await request(app).post(`/carts/${randomUUID()}/merge`).send({ sourceCartId: sourceId });
+    const unknownSource = await as(app, "shop").post(`/carts/${targetId}/merge`).send({ sourceCartId: randomUUID() });
+    const unknownTarget = await as(app, "shop").post(`/carts/${randomUUID()}/merge`).send({ sourceCartId: sourceId });
 
     expect(unknownSource.status).toBe(404);
     expect(unknownTarget.status).toBe(404);
@@ -338,12 +338,12 @@ describe("POST /carts/:cartId/merge", () => {
   });
 
   it("rejects merging a cart into itself with a 400", async () => {
-    const res = await request(app).post(`/carts/${targetId}/merge`).send({ sourceCartId: targetId });
+    const res = await as(app, "shop").post(`/carts/${targetId}/merge`).send({ sourceCartId: targetId });
     expect(res.status).toBe(400);
   });
 
   it("rejects a non-uuid sourceCartId with a 400", async () => {
-    const res = await request(app).post(`/carts/${targetId}/merge`).send({ sourceCartId: "nope" });
+    const res = await as(app, "shop").post(`/carts/${targetId}/merge`).send({ sourceCartId: "nope" });
     expect(res.status).toBe(400);
   });
 });

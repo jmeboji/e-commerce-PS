@@ -1,12 +1,12 @@
 import "dotenv/config";
 import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
-import request from "supertest";
 import { createApp } from "../app.js";
+import { as, TEST_API_TOKENS } from "../test-callers.js";
 import { prisma } from "../db/prisma.js";
 import { applyStockResult } from "./orders.service.js";
 
-const app = createApp();
+const app = createApp({ apiTokens: TEST_API_TOKENS });
 const ids: string[] = [];
 async function pendingOrder() {
   const order = await prisma.order.create({ data: { userId: `guest-${randomUUID()}`, total: "5.00" } });
@@ -62,9 +62,9 @@ describe("applyStockResult", () => {
 describe("order responses", () => {
   it("include the status and, when rejected, the shortages", async () => {
     const id = await pendingOrder();
-    expect((await request(app).get(`/orders/${id}`)).body).toMatchObject({ status: "PENDING", shortages: null });
+    expect((await as(app, "shop").get(`/orders/${id}`)).body).toMatchObject({ status: "PENDING", shortages: null });
 
     await applyStockResult({ eventType: "rejected", orderId: id, shortages: [shortage] });
-    expect((await request(app).get(`/orders/${id}`)).body).toMatchObject({ status: "REJECTED", shortages: [shortage] });
+    expect((await as(app, "shop").get(`/orders/${id}`)).body).toMatchObject({ status: "REJECTED", shortages: [shortage] });
   });
 });

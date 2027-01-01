@@ -1,4 +1,5 @@
 import { env } from "@/lib/env";
+import { serviceFetch } from "@/lib/api/service-fetch";
 
 export interface CartItemResponse {
   id: string;
@@ -19,7 +20,7 @@ export interface CartResponse {
 }
 
 export async function createCart(userId: string): Promise<CartResponse> {
-  const res = await fetch(`${env.CART_URL}/carts`, {
+  const res = await serviceFetch(`${env.CART_URL}/carts`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ userId }),
@@ -29,7 +30,7 @@ export async function createCart(userId: string): Promise<CartResponse> {
 }
 
 export async function getCartById(cartId: string): Promise<CartResponse | null> {
-  const res = await fetch(`${env.CART_URL}/carts/${cartId}`, { cache: "no-store" });
+  const res = await serviceFetch(`${env.CART_URL}/carts/${cartId}`, { cache: "no-store" });
   // 400 is cart rejecting a malformed (non-UUID) id, e.g. a tampered
   // cookie. No cart can have that id, so it's the same answer as 404.
   if (res.status === 404 || res.status === 400) return null;
@@ -42,7 +43,7 @@ export async function addItemToCart(
   productId: string,
   quantity: number,
 ): Promise<CartItemResponse> {
-  const res = await fetch(`${env.CART_URL}/carts/${cartId}/items`, {
+  const res = await serviceFetch(`${env.CART_URL}/carts/${cartId}/items`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ productId, quantity }),
@@ -52,7 +53,7 @@ export async function addItemToCart(
 }
 
 export async function clearCart(cartId: string): Promise<void> {
-  const res = await fetch(`${env.CART_URL}/carts/${cartId}/items`, { method: "DELETE" });
+  const res = await serviceFetch(`${env.CART_URL}/carts/${cartId}/items`, { method: "DELETE" });
   if (!res.ok) throw new Error(`Cart service responded with ${res.status}`);
 }
 
@@ -63,7 +64,7 @@ export async function updateCartItemQuantity(
   productId: string,
   quantity: number,
 ): Promise<CartItemResponse | null> {
-  const res = await fetch(`${env.CART_URL}/carts/${cartId}/items/${productId}`, {
+  const res = await serviceFetch(`${env.CART_URL}/carts/${cartId}/items/${productId}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ quantity }),
@@ -74,7 +75,7 @@ export async function updateCartItemQuantity(
 }
 
 export async function removeCartItem(cartId: string, productId: string): Promise<void> {
-  const res = await fetch(`${env.CART_URL}/carts/${cartId}/items/${productId}`, { method: "DELETE" });
+  const res = await serviceFetch(`${env.CART_URL}/carts/${cartId}/items/${productId}`, { method: "DELETE" });
   // 404: already gone, which is what the caller wanted.
   if (res.status === 404) return;
   if (!res.ok) throw new Error(`Cart service responded with ${res.status}`);
@@ -82,7 +83,7 @@ export async function removeCartItem(cartId: string, productId: string): Promise
 
 // Moves the source cart's items into the target and deletes the source.
 export async function mergeCarts(targetCartId: string, sourceCartId: string): Promise<CartResponse> {
-  const res = await fetch(`${env.CART_URL}/carts/${targetCartId}/merge`, {
+  const res = await serviceFetch(`${env.CART_URL}/carts/${targetCartId}/merge`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ sourceCartId }),

@@ -47,7 +47,19 @@ pnpm docker:up         # start Postgres + LocalStack (see docker-compose.yml)
 pnpm infra:apply       # provision the SQS/SNS topology into the now-running LocalStack
 ```
 
-Everything listens on `127.0.0.1` only: the services, the shop and admin app, and Docker's Postgres and LocalStack ports. Other devices on your network can't reach them. That matters while the services have no authentication between them, and the database uses a dev password. To try the shop from a phone on the same network, start just the shop with `pnpm --dir apps/web exec next start -H 0.0.0.0` for that session. The browser only ever talks to the shop, and the shop calls the services from the server, so they can stay local. Each service also reads a `HOST` setting (default `127.0.0.1`) if one ever needs opening up.
+Everything listens on `127.0.0.1` only: the services, the shop and admin app, and Docker's Postgres and LocalStack ports. Other devices on your network can't reach them. The database uses a dev password, so that matters. To try the shop from a phone on the same network, start just the shop with `pnpm --dir apps/web exec next start -H 0.0.0.0` for that session. The browser only ever talks to the shop, and the shop calls the services from the server, so they can stay local. Each service also reads a `HOST` setting (default `127.0.0.1`) if one ever needs opening up.
+
+### Service tokens
+
+The services only answer our own callers. Each caller (the shop, the admin app, and the `orders`, `cart` and `recommendations` services) has its own secret token, sent in an `X-Service-Token` header. Only `/health` is open; anything else without a valid token gets 401.
+
+- **Which callers a service accepts:** `API_TOKENS` in that service's `.env`, as `caller:token` pairs, e.g. `API_TOKENS="shop:…,admin:…"`. A service refuses to start without it.
+- **What each caller sends:** `SERVICE_TOKEN` in its own `.env` (or `.env.local` for the apps).
+- **Who may do what:** each route says which callers may use it (see the `routes/` files); anyone else gets 403. For example, only the admin app can change products, set stock, list every order, or ship one; the shop handles sign-up, carts and the shopper's own orders; `orders` may only read and clear carts. A cancellation is recorded as the customer's or the shop's according to which app asked.
+
+The `.env.example` files hold matching dev tokens, so a fresh checkout works as is. They contain `not-secret`, and a service running with `NODE_ENV=production` refuses them. To make new ones: `openssl rand -base64 32`, then put the same value in the caller's `SERVICE_TOKEN` and in the `API_TOKENS` of every service it calls. To call a service by hand, pass the admin app's token, e.g. `curl -H "X-Service-Token: $TOKEN" localhost:4002/products`.
+
+`recommendations`' own API (search) isn't locked yet: it's read-only over the public catalogue.
 
 Then, per service (example: `users`):
 

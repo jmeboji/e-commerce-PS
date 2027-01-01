@@ -86,6 +86,10 @@ describe("createOrder (integration, real cart service + real LocalStack SNS/SQS)
     // (cart_db), and dotenv never overrides an already-set variable.
     const childEnv = { ...process.env, PORT: String(TEST_PORT) };
     delete childEnv.DATABASE_URL;
+    // Which callers the spawned cart accepts (ECOM-39): orders, with its real
+    // token, which is what createOrder sends. Nothing of orders' own leaks in.
+    childEnv.API_TOKENS = `orders:${process.env.SERVICE_TOKEN}`;
+    delete childEnv.SERVICE_TOKEN;
 
     cartProcess = spawn("pnpm", ["exec", "tsx", "src/index.ts"], {
       cwd: cartDir,

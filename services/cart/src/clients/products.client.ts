@@ -11,7 +11,9 @@ export interface ProductResponse {
 }
 
 export async function getProductById(id: string): Promise<ProductResponse | null> {
-  const res = await fetch(`${env.PRODUCTS_SERVICE_URL}/products/${id}`);
+  const res = await fetch(`${env.PRODUCTS_SERVICE_URL}/products/${id}`, {
+    headers: { "X-Service-Token": env.SERVICE_TOKEN },
+  });
 
   if (res.status === 404) {
     return null;

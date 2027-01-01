@@ -1,12 +1,12 @@
 import "dotenv/config";
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
-import request from "supertest";
 import { createApp } from "./app.js";
+import { as, TEST_API_TOKENS } from "./test-callers.js";
 import { prisma } from "./db/prisma.js";
 import { EMAIL_LIMIT, IP_LIMIT, WINDOW_MS } from "./services/login-attempts.service.js";
 
-const app = createApp();
+const app = createApp({ apiTokens: TEST_API_TOKENS });
 const PASSWORD = "a-long-enough-password";
 
 let userId: string;
@@ -16,7 +16,7 @@ let ip: string;
 beforeEach(async () => {
   email = `user-${randomUUID()}@example.com`;
   ip = `test-${randomUUID()}`;
-  const res = await request(app).post("/users").send({ email, name: "Ada", password: PASSWORD });
+  const res = await as(app, "shop").post("/users").send({ email, name: "Ada", password: PASSWORD });
   userId = res.body.id;
 });
 
@@ -30,7 +30,7 @@ afterAll(async () => {
 });
 
 const login = (password: string, overrides: Record<string, unknown> = {}) =>
-  request(app).post("/sessions").send({ email, password, clientIp: ip, ...overrides });
+  as(app, "shop").post("/sessions").send({ email, password, clientIp: ip, ...overrides });
 
 async function failTimes(n: number, overrides: Record<string, unknown> = {}) {
   for (let i = 0; i < n; i++) {

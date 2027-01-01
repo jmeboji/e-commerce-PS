@@ -1,4 +1,5 @@
 import { env } from "@/lib/env";
+import { serviceFetch } from "@/lib/api/service-fetch";
 
 // Local shape, deliberately not imported from the products service or a
 // shared package — mirrors the boundary isolation the backend HTTP clients
@@ -15,7 +16,7 @@ export interface ProductResponse {
 }
 
 export async function listProducts(): Promise<ProductResponse[]> {
-  const res = await fetch(`${env.PRODUCTS_URL}/products`, {
+  const res = await serviceFetch(`${env.PRODUCTS_URL}/products`, {
     cache: "no-store",
   });
   if (!res.ok) {
@@ -27,7 +28,7 @@ export async function listProducts(): Promise<ProductResponse[]> {
 export async function getProductById(
   id: string,
 ): Promise<ProductResponse | null> {
-  const res = await fetch(`${env.PRODUCTS_URL}/products/${id}`, {
+  const res = await serviceFetch(`${env.PRODUCTS_URL}/products/${id}`, {
     cache: "no-store",
   });
   // 400 is products rejecting a malformed (non-UUID) id. No product can

@@ -1,15 +1,15 @@
 import "dotenv/config";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import request from "supertest";
 import { createApp } from "../app.js";
+import { as, TEST_API_TOKENS } from "../test-callers.js";
 import { prisma } from "../db/prisma.js";
 import * as snsClient from "../clients/sns.client.js";
 
 vi.mock("../clients/sns.client.js");
 const publishMock = vi.mocked(snsClient.publishOrderCancelled);
 
-const app = createApp();
+const app = createApp({ apiTokens: TEST_API_TOKENS });
 const ids: string[] = [];
 const [productA, productB] = [randomUUID(), randomUUID()];
 async function orderWithStatus(status: string) {
@@ -40,10 +40,13 @@ afterAll(async () => {
 });
 
 describe("POST /orders/:id/cancel", () => {
-  it.each(["CUSTOMER", "ADMIN"])("cancels a CONFIRMED order (by %s) and tells inventory what to return", async (by) => {
+  it.each([
+    ["shop", "CUSTOMER"],
+    ["admin", "ADMIN"],
+  ] as const)("cancels a CONFIRMED order (called by the %s: cancelled by %s) and tells inventory what to return", async (caller, by) => {
     const id = await orderWithStatus("CONFIRMED");
 
-    const res = await request(app).post(`/orders/${id}/cancel`).send({ by });
+    const res = await as(app, caller).post(`/orders/${id}/cancel`);
 
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ id, status: "CANCELLED", cancelledBy: by });
@@ -64,7 +67,7 @@ describe("POST /orders/:id/cancel", () => {
     async (status) => {
       const id = await orderWithStatus(status);
 
-      const res = await request(app).post(`/orders/${id}/cancel`).send({ by: "CUSTOMER" });
+      const res = await as(app, "shop").post(`/orders/${id}/cancel`);
 
       expect(res.status).toBe(409);
       expect(res.body.error).toContain(status);
@@ -77,19 +80,19 @@ describe("POST /orders/:id/cancel", () => {
     const id = await orderWithStatus("CONFIRMED");
     publishMock.mockRejectedValueOnce(new Error("SNS down"));
 
-    const failed = await request(app).post(`/orders/${id}/cancel`).send({ by: "CUSTOMER" });
+    const failed = await as(app, "shop").post(`/orders/${id}/cancel`);
     expect(failed.status).toBe(503);
     expect(await prisma.order.findUniqueOrThrow({ where: { id } })).toMatchObject({ status: "CONFIRMED", cancelledAt: null });
 
-    expect((await request(app).post(`/orders/${id}/cancel`).send({ by: "CUSTOMER" })).status).toBe(200);
+    expect((await as(app, "shop").post(`/orders/${id}/cancel`)).status).toBe(200);
   });
 
   it("cancel and ship at the same moment: exactly one wins", async () => {
     const id = await orderWithStatus("CONFIRMED");
 
     const [cancel, ship] = await Promise.all([
-      request(app).post(`/orders/${id}/cancel`).send({ by: "CUSTOMER" }),
-      request(app).post(`/orders/${id}/ship`).send({ carrier: "DPD", trackingNumber: "1" }),
+      as(app, "shop").post(`/orders/${id}/cancel`),
+      as(app, "admin").post(`/orders/${id}/ship`).send({ carrier: "DPD", trackingNumber: "1" }),
     ]);
 
     expect([cancel.status, ship.status].sort()).toEqual([200, 409]);
@@ -102,19 +105,25 @@ describe("POST /orders/:id/cancel", () => {
     const id = await orderWithStatus("CONFIRMED");
 
     const results = await Promise.all([
-      request(app).post(`/orders/${id}/cancel`).send({ by: "CUSTOMER" }),
-      request(app).post(`/orders/${id}/cancel`).send({ by: "ADMIN" }),
+      as(app, "shop").post(`/orders/${id}/cancel`),
+      as(app, "admin").post(`/orders/${id}/cancel`),
     ]);
 
     expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
     expect(publishMock).toHaveBeenCalledOnce();
   });
 
-  it("needs who cancelled; 404 for an unknown order", async () => {
+  it("who cancelled comes from the caller, not the request", async () => {
     const id = await orderWithStatus("CONFIRMED");
-    expect((await request(app).post(`/orders/${id}/cancel`).send({})).status).toBe(400);
-    expect((await request(app).post(`/orders/${id}/cancel`).send({ by: "SOMEONE" })).status).toBe(400);
-    expect((await request(app).post(`/orders/${randomUUID()}/cancel`).send({ by: "ADMIN" })).status).toBe(404);
+
+    const res = await as(app, "shop").post(`/orders/${id}/cancel`).send({ by: "ADMIN" });
+
+    expect(res.status).toBe(200);
+    expect(res.body.cancelledBy).toBe("CUSTOMER");
+  });
+
+  it("404 for an unknown order", async () => {
+    expect((await as(app, "admin").post(`/orders/${randomUUID()}/cancel`)).status).toBe(404);
     expect(publishMock).not.toHaveBeenCalled();
   });
 });
