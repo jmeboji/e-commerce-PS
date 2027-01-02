@@ -1,8 +1,8 @@
 import "dotenv/config";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import request from "supertest";
 import { createApp } from "./app.js";
+import { as, TEST_API_TOKENS } from "./test-callers.js";
 import { prisma } from "./db/prisma.js";
 import * as cartClient from "./clients/cart.client.js";
 import * as snsClient from "./clients/sns.client.js";
@@ -14,7 +14,7 @@ vi.mock("./clients/sns.client.js");
 const getCartByIdMock = vi.mocked(cartClient.getCartById);
 const publishOrderCreatedMock = vi.mocked(snsClient.publishOrderCreated);
 
-const app = createApp();
+const app = createApp({ apiTokens: TEST_API_TOKENS });
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -50,7 +50,7 @@ describe("POST /orders", () => {
     getCartByIdMock.mockResolvedValueOnce(cart);
     publishOrderCreatedMock.mockResolvedValueOnce(undefined);
 
-    const res = await request(app).post("/orders").send({ userId, cartId });
+    const res = await as(app, "shop").post("/orders").send({ userId, cartId });
 
     // Directly confirmed by running this test with the actual response body
     // printed: 2 * 12.50 = 25.00, and Prisma's Decimal.toString() strips the
@@ -79,7 +79,7 @@ describe("POST /orders", () => {
   it("returns 404 and does not publish when the cart does not exist", async () => {
     getCartByIdMock.mockResolvedValueOnce(null);
 
-    const res = await request(app)
+    const res = await as(app, "shop")
       .post("/orders")
       .send({ userId: randomUUID(), cartId: randomUUID() });
 
@@ -96,7 +96,7 @@ describe("POST /orders", () => {
       updatedAt: new Date().toISOString(),
     });
 
-    const res = await request(app)
+    const res = await as(app, "shop")
       .post("/orders")
       .send({ userId: randomUUID(), cartId: randomUUID() });
 
@@ -105,7 +105,7 @@ describe("POST /orders", () => {
   });
 
   it("returns 400 via Zod for an invalid payload and never touches the cart client", async () => {
-    const res = await request(app).post("/orders").send({ userId: "not-a-uuid" });
+    const res = await as(app, "shop").post("/orders").send({ userId: "not-a-uuid" });
 
     expect(res.status).toBe(400);
     expect(res.body.error).toBe("Validation failed");
@@ -123,7 +123,7 @@ describe("GET /orders/:id", () => {
       },
     });
 
-    const res = await request(app).get(`/orders/${order.id}`);
+    const res = await as(app, "shop").get(`/orders/${order.id}`);
 
     expect(res.status).toBe(200);
     expect(res.body.id).toBe(order.id);
@@ -133,7 +133,7 @@ describe("GET /orders/:id", () => {
   });
 
   it("returns 404 for an unknown order", async () => {
-    const res = await request(app).get(`/orders/${randomUUID()}`);
+    const res = await as(app, "shop").get(`/orders/${randomUUID()}`);
     expect(res.status).toBe(404);
   });
 });
@@ -154,7 +154,7 @@ describe("GET /orders?userId=", () => {
     });
     const someoneElse = await prisma.order.create({ data: { userId: randomUUID(), total: "1.00" } });
 
-    const res = await request(app).get("/orders").query({ userId });
+    const res = await as(app, "shop").get("/orders").query({ userId });
 
     expect(res.status).toBe(200);
     expect(res.body.map((o: { id: string }) => o.id)).toEqual([newer.id, older.id]);
@@ -164,13 +164,13 @@ describe("GET /orders?userId=", () => {
   });
 
   it("returns an empty list for a user with no orders", async () => {
-    const res = await request(app).get("/orders").query({ userId: randomUUID() });
+    const res = await as(app, "shop").get("/orders").query({ userId: randomUUID() });
     expect(res.status).toBe(200);
     expect(res.body).toEqual([]);
   });
 
   it("refuses to list without a userId", async () => {
-    const res = await request(app).get("/orders");
+    const res = await as(app, "shop").get("/orders");
     expect(res.status).toBe(400);
   });
 });
@@ -196,7 +196,7 @@ describe("GET /orders/all", () => {
     const seen: string[] = [];
     let cursor: string | null = null;
     for (let page = 0; page < 3; page++) {
-      const res = await request(app).get("/orders/all").query({ limit: 2, ...(cursor ? { cursor } : {}) });
+      const res = await as(app, "admin").get("/orders/all").query({ limit: 2, ...(cursor ? { cursor } : {}) });
       expect(res.status).toBe(200);
       expect(res.body.orders.length).toBeLessThanOrEqual(2);
       seen.push(...res.body.orders.map((o: { id: string }) => o.id));
@@ -221,17 +221,17 @@ describe("GET /orders/all", () => {
     });
     ids.push(order.id);
 
-    const res = await request(app).get("/orders/all").query({ limit: 1 });
+    const res = await as(app, "admin").get("/orders/all").query({ limit: 1 });
     expect(res.body.orders[0].id).toBe(order.id);
     expect(res.body.orders[0].items).toHaveLength(1);
   });
 
   it.each([{ limit: 0 }, { limit: 101 }, { cursor: "nope" }])("rejects %j with a 400", async (query) => {
-    const res = await request(app).get("/orders/all").query(query);
+    const res = await as(app, "admin").get("/orders/all").query(query);
     expect(res.status).toBe(400);
   });
 
   it("still refuses GET /orders without a userId", async () => {
-    expect((await request(app).get("/orders")).status).toBe(400);
+    expect((await as(app, "shop").get("/orders")).status).toBe(400);
   });
 });

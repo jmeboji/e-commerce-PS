@@ -1,8 +1,8 @@
 import "dotenv/config";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import request from "supertest";
 import { createApp } from "./app.js";
+import { as, TEST_API_TOKENS } from "./test-callers.js";
 import { prisma } from "./db/prisma.js";
 import * as snsClient from "./clients/sns.client.js";
 
@@ -10,7 +10,7 @@ vi.mock("./clients/sns.client.js");
 
 const publishProductChangedMock = vi.mocked(snsClient.publishProductChanged);
 
-const app = createApp();
+const app = createApp({ apiTokens: TEST_API_TOKENS });
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -19,7 +19,7 @@ beforeEach(() => {
 
 describe("GET /health", () => {
   it("returns ok", async () => {
-    const res = await request(app).get("/health");
+    const res = await as(app, "admin").get("/health");
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ status: "ok" });
   });
@@ -27,21 +27,21 @@ describe("GET /health", () => {
 
 describe("validation", () => {
   it("rejects an invalid product payload on create", async () => {
-    const res = await request(app).post("/products").send({ name: "Widget", price: -5 });
+    const res = await as(app, "admin").post("/products").send({ name: "Widget", price: -5 });
     expect(res.status).toBe(400);
     expect(res.body.error).toBe("Validation failed");
     expect(publishProductChangedMock).not.toHaveBeenCalled();
   });
 
   it("rejects a non-uuid id on get", async () => {
-    const res = await request(app).get("/products/not-a-uuid");
+    const res = await as(app, "admin").get("/products/not-a-uuid");
     expect(res.status).toBe(400);
   });
 });
 
 describe("unknown routes", () => {
   it("returns 404", async () => {
-    const res = await request(app).get("/does-not-exist");
+    const res = await as(app, "admin").get("/does-not-exist");
     expect(res.status).toBe(404);
   });
 });
@@ -64,7 +64,7 @@ describe("CRUD happy path", () => {
   });
 
   it("creates a product and publishes a created event", async () => {
-    const res = await request(app).post("/products").send(payload);
+    const res = await as(app, "admin").post("/products").send(payload);
     expect(res.status).toBe(201);
     expect(res.body).toMatchObject({
       name: payload.name,
@@ -88,13 +88,13 @@ describe("CRUD happy path", () => {
   });
 
   it("lists products including the created one", async () => {
-    const res = await request(app).get("/products");
+    const res = await as(app, "admin").get("/products");
     expect(res.status).toBe(200);
     expect(res.body.some((product: { id: string }) => product.id === createdId)).toBe(true);
   });
 
   it("gets the product by id", async () => {
-    const res = await request(app).get(`/products/${createdId}`);
+    const res = await as(app, "admin").get(`/products/${createdId}`);
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({
       id: createdId,
@@ -104,7 +104,7 @@ describe("CRUD happy path", () => {
   });
 
   it("updates the product and publishes an updated event with the full current name/description", async () => {
-    const res = await request(app).patch(`/products/${createdId}`).send({ price: 24.5 });
+    const res = await as(app, "admin").patch(`/products/${createdId}`).send({ price: 24.5 });
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({
       id: createdId,
@@ -124,22 +124,22 @@ describe("CRUD happy path", () => {
   });
 
   it("returns 404 when updating an unknown id", async () => {
-    const res = await request(app).patch(`/products/${randomUUID()}`).send({ price: 1 });
+    const res = await as(app, "admin").patch(`/products/${randomUUID()}`).send({ price: 1 });
     expect(res.status).toBe(404);
     expect(publishProductChangedMock).not.toHaveBeenCalled();
   });
 
   it("returns 404 when deleting an unknown id", async () => {
-    const res = await request(app).delete(`/products/${randomUUID()}`);
+    const res = await as(app, "admin").delete(`/products/${randomUUID()}`);
     expect(res.status).toBe(404);
     expect(publishProductChangedMock).not.toHaveBeenCalled();
   });
 
   it("deletes the product and publishes a deleted event with only productId", async () => {
-    const deleteRes = await request(app).delete(`/products/${createdId}`);
+    const deleteRes = await as(app, "admin").delete(`/products/${createdId}`);
     expect(deleteRes.status).toBe(204);
 
-    const getRes = await request(app).get(`/products/${createdId}`);
+    const getRes = await as(app, "admin").get(`/products/${createdId}`);
     expect(getRes.status).toBe(404);
 
     expect(publishProductChangedMock).toHaveBeenCalledTimes(1);
@@ -160,11 +160,11 @@ describe("duplicate SKU", () => {
 
   it("returns 409 on create, without publishing an event", async () => {
     const sku = `DUP-${randomUUID()}`;
-    const first = await request(app).post("/products").send(newProduct(sku));
+    const first = await as(app, "admin").post("/products").send(newProduct(sku));
     ids.push(first.body.id);
     publishProductChangedMock.mockClear();
 
-    const res = await request(app).post("/products").send(newProduct(sku));
+    const res = await as(app, "admin").post("/products").send(newProduct(sku));
 
     expect(res.status).toBe(409);
     expect(res.body.error).toBe("A product with this SKU already exists");
@@ -173,11 +173,11 @@ describe("duplicate SKU", () => {
 
   it("returns 409 when PATCH changes the SKU to a taken one", async () => {
     const taken = `DUP-${randomUUID()}`;
-    const a = await request(app).post("/products").send(newProduct(taken));
-    const b = await request(app).post("/products").send(newProduct(`DUP-${randomUUID()}`));
+    const a = await as(app, "admin").post("/products").send(newProduct(taken));
+    const b = await as(app, "admin").post("/products").send(newProduct(`DUP-${randomUUID()}`));
     ids.push(a.body.id, b.body.id);
 
-    const res = await request(app).patch(`/products/${b.body.id}`).send({ sku: taken });
+    const res = await as(app, "admin").patch(`/products/${b.body.id}`).send({ sku: taken });
 
     expect(res.status).toBe(409);
   });
@@ -191,7 +191,7 @@ describe("stock (owned by inventory)", () => {
   });
 
   it("a create without stock starts inventory at 0", async () => {
-    const res = await request(app)
+    const res = await as(app, "admin")
       .post("/products")
       .send({ name: "Widget", description: "A widget", price: 1, sku: `NOSTOCK-${randomUUID()}` });
     ids.push(res.body.id);
@@ -201,12 +201,12 @@ describe("stock (owned by inventory)", () => {
   });
 
   it("PATCH refuses stock and says where it lives", async () => {
-    const created = await request(app)
+    const created = await as(app, "admin")
       .post("/products")
       .send({ name: "Widget", description: "A widget", price: 1, sku: `PATCHSTOCK-${randomUUID()}` });
     ids.push(created.body.id);
 
-    const res = await request(app).patch(`/products/${created.body.id}`).send({ stock: 5 });
+    const res = await as(app, "admin").patch(`/products/${created.body.id}`).send({ stock: 5 });
 
     expect(res.status).toBe(400);
     expect(JSON.stringify(res.body.details)).toContain("managed by the inventory service");

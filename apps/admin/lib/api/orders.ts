@@ -1,4 +1,5 @@
 import { env } from "@/lib/env";
+import { serviceFetch } from "@/lib/api/service-fetch";
 
 // Local shape of the orders service's order. userId is either an account
 // id (a UUID) or a guest id ("guest-..."); prices are decimal strings.
@@ -41,14 +42,14 @@ export interface OrdersPage {
 export async function listAllOrders(cursor?: string, limit = 50): Promise<OrdersPage> {
   const params = new URLSearchParams({ limit: String(limit) });
   if (cursor) params.set("cursor", cursor);
-  const res = await fetch(`${env.ORDERS_URL}/orders/all?${params}`, { cache: "no-store" });
+  const res = await serviceFetch(`${env.ORDERS_URL}/orders/all?${params}`, { cache: "no-store" });
   if (!res.ok) throw new Error(`Orders service responded with ${res.status}`);
   return (await res.json()) as OrdersPage;
 }
 
 // null for an unknown or malformed id.
 export async function getOrder(id: string): Promise<OrderResponse | null> {
-  const res = await fetch(`${env.ORDERS_URL}/orders/${id}`, { cache: "no-store" });
+  const res = await serviceFetch(`${env.ORDERS_URL}/orders/${id}`, { cache: "no-store" });
   if (res.status === 404 || res.status === 400) return null;
   if (!res.ok) throw new Error(`Orders service responded with ${res.status}`);
   return (await res.json()) as OrderResponse;
@@ -60,7 +61,7 @@ export async function getOrder(id: string): Promise<OrderResponse | null> {
 export type AdvanceResult = { ok: true; order: OrderResponse } | { ok: false; reason: "conflict" | "not-found" | "invalid" | "unavailable" };
 
 async function advance(id: string, step: "ship" | "deliver" | "cancel", body?: unknown): Promise<AdvanceResult> {
-  const res = await fetch(`${env.ORDERS_URL}/orders/${id}/${step}`, {
+  const res = await serviceFetch(`${env.ORDERS_URL}/orders/${id}/${step}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body ?? {}),
@@ -82,7 +83,8 @@ export function deliverOrder(id: string) {
   return advance(id, "deliver");
 }
 
-// ECOM-37: returns the order's stock to inventory.
+// ECOM-37: returns the order's stock to inventory. Recorded as cancelled by
+// an admin: orders takes that from the admin app's token.
 export function cancelOrder(id: string) {
-  return advance(id, "cancel", { by: "ADMIN" });
+  return advance(id, "cancel");
 }

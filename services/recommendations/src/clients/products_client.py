@@ -33,7 +33,8 @@ async def _fetch(path: str) -> httpx.Response:
     url = f"{settings.products_service_url}{path}"
     try:
         async with httpx.AsyncClient() as client:
-            res = await client.get(url)
+            # products only answers our own callers (ECOM-39).
+            res = await client.get(url, headers={"X-Service-Token": settings.service_token})
     except httpx.RequestError as e:
         # Connection refused / DNS failure / timeout. There is no response to
         # inspect, so this escapes both the 404 check and raise_for_status
@@ -43,6 +44,12 @@ async def _fetch(path: str) -> httpx.Response:
         raise ProductsUnavailableError(
             f"Could not reach products service at {settings.products_service_url}: {e}"
         ) from e
+
+    if res.status_code in (401, 403):
+        # A settings mistake, not a missing product: SERVICE_TOKEN here
+        # doesn't match the recommendations entry in products' API_TOKENS.
+        logger.error(f"products refused this service's token ({res.status_code}) for {url}")
+        raise ProductsUnavailableError(f"Products service refused this service's token ({res.status_code})")
 
     if res.status_code >= 500:
         # products is up but broken. Same conclusion for a caller as being

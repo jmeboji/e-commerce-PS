@@ -100,3 +100,28 @@ async def test_list_products_raises_products_unavailable_when_the_connection_fai
 
     with pytest.raises(ProductsUnavailableError):
         await list_products()
+
+
+async def test_requests_carry_this_services_token(monkeypatch):
+    response = httpx.Response(200, json=[], request=httpx.Request("GET", "http://products/products"))
+    fake = _fake_async_client(response=response)
+    monkeypatch.setattr(products_client, "httpx", MagicMock(AsyncClient=fake, RequestError=httpx.RequestError))
+    monkeypatch.setattr(products_client.settings, "service_token", "recommendations-test-token")
+
+    await list_products()
+
+    client = await fake.return_value.__aenter__()
+    assert client.get.call_args.kwargs["headers"] == {"X-Service-Token": "recommendations-test-token"}
+
+
+@pytest.mark.parametrize("status", [401, 403])
+async def test_a_refused_token_is_reported_as_products_unavailable(monkeypatch, status):
+    response = httpx.Response(status, json={"error": "no"}, request=httpx.Request("GET", "http://products/products/p"))
+    monkeypatch.setattr(
+        products_client, "httpx", MagicMock(AsyncClient=_fake_async_client(response=response), RequestError=httpx.RequestError)
+    )
+
+    with pytest.raises(ProductsUnavailableError) as excinfo:
+        await get_product_by_id("p")
+
+    assert "refused this service's token" in str(excinfo.value)

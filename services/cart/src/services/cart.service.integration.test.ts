@@ -12,6 +12,7 @@ import type { addItemToCart as AddItemToCart } from "./cart.service.js";
 const TEST_PORT = 4097;
 const PRODUCTS_SERVICE_URL = `http://localhost:${TEST_PORT}`;
 process.env.PRODUCTS_SERVICE_URL = PRODUCTS_SERVICE_URL;
+const ADMIN_TOKEN = "cart-integration-test-admin-token";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const productsDir = path.resolve(__dirname, "../../../products");
@@ -43,6 +44,11 @@ describe("addItemToCart (integration, real products service)", () => {
     // (products_db), and dotenv never overrides an already-set variable.
     const childEnv = { ...process.env, PORT: String(TEST_PORT) };
     delete childEnv.DATABASE_URL;
+    // Which callers the spawned products accepts (ECOM-39): cart, with its
+    // real token (what addItemToCart sends), and a test-only admin token for
+    // creating and deleting the product, which is the admin app's job.
+    childEnv.API_TOKENS = `cart:${process.env.SERVICE_TOKEN},admin:${ADMIN_TOKEN}`;
+    delete childEnv.SERVICE_TOKEN;
 
     productsProcess = spawn("pnpm", ["exec", "tsx", "src/index.ts"], {
       cwd: productsDir,
@@ -58,7 +64,7 @@ describe("addItemToCart (integration, real products service)", () => {
 
     const createRes = await fetch(`${PRODUCTS_SERVICE_URL}/products`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "X-Service-Token": ADMIN_TOKEN },
       body: JSON.stringify({
         name: "Integration Widget",
         description: "Created by cart integration test",
@@ -76,7 +82,10 @@ describe("addItemToCart (integration, real products service)", () => {
 
   afterAll(async () => {
     if (productId) {
-      await fetch(`${PRODUCTS_SERVICE_URL}/products/${productId}`, { method: "DELETE" }).catch(() => {});
+      await fetch(`${PRODUCTS_SERVICE_URL}/products/${productId}`, {
+        method: "DELETE",
+        headers: { "X-Service-Token": ADMIN_TOKEN },
+      }).catch(() => {});
     }
     if (cartId) {
       await prisma?.cart.delete({ where: { id: cartId } }).catch(() => {});

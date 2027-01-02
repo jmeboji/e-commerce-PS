@@ -1,17 +1,17 @@
 import "dotenv/config";
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
-import request from "supertest";
 import { createApp } from "./app.js";
+import { as, TEST_API_TOKENS } from "./test-callers.js";
 import { prisma } from "./db/prisma.js";
 import { verifyPassword } from "./lib/password.js";
 import { setUserRole } from "./services/users.service.js";
 
-const app = createApp();
+const app = createApp({ apiTokens: TEST_API_TOKENS });
 
 describe("GET /health", () => {
   it("returns ok", async () => {
-    const res = await request(app).get("/health");
+    const res = await as(app, "admin").get("/health");
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ status: "ok" });
   });
@@ -19,20 +19,20 @@ describe("GET /health", () => {
 
 describe("validation", () => {
   it("rejects an invalid user payload on create", async () => {
-    const res = await request(app).post("/users").send({ email: "not-an-email" });
+    const res = await as(app, "shop").post("/users").send({ email: "not-an-email" });
     expect(res.status).toBe(400);
     expect(res.body.error).toBe("Validation failed");
   });
 
   it("rejects a non-uuid id on get", async () => {
-    const res = await request(app).get("/users/not-a-uuid");
+    const res = await as(app, "admin").get("/users/not-a-uuid");
     expect(res.status).toBe(400);
   });
 });
 
 describe("unknown routes", () => {
   it("returns 404", async () => {
-    const res = await request(app).get("/does-not-exist");
+    const res = await as(app, "admin").get("/does-not-exist");
     expect(res.status).toBe(404);
   });
 });
@@ -46,7 +46,7 @@ describe("POST /users", () => {
     ...overrides,
   });
   async function create(body: Record<string, unknown>) {
-    const res = await request(app).post("/users").send(body);
+    const res = await as(app, "shop").post("/users").send(body);
     if (res.status === 201) created.push(res.body.id);
     return res;
   }
@@ -109,11 +109,11 @@ describe("POST /users", () => {
   it("leaves the hash out of GET /users/:id and GET /users", async () => {
     const res = await create(newUser());
 
-    const one = await request(app).get(`/users/${res.body.id}`);
+    const one = await as(app, "admin").get(`/users/${res.body.id}`);
     expect(one.status).toBe(200);
     expect(one.body).not.toHaveProperty("passwordHash");
 
-    const all = await request(app).get("/users");
+    const all = await as(app, "admin").get("/users");
     expect(all.body.every((u: object) => !("passwordHash" in u))).toBe(true);
   });
 
@@ -122,7 +122,7 @@ describe("POST /users", () => {
     await create(taken);
     const other = await create(newUser());
 
-    const res = await request(app).patch(`/users/${other.body.id}`).send({ email: taken.email });
+    const res = await as(app, "admin").patch(`/users/${other.body.id}`).send({ email: taken.email });
     expect(res.status).toBe(409);
   });
 
@@ -130,7 +130,7 @@ describe("POST /users", () => {
     const body = newUser();
     const res = await create(body);
 
-    await request(app).patch(`/users/${res.body.id}`).send({ name: "Grace", password: "a-different-password" });
+    await as(app, "admin").patch(`/users/${res.body.id}`).send({ name: "Grace", password: "a-different-password" });
 
     const { passwordHash } = await prisma.user.findUniqueOrThrow({
       where: { id: res.body.id },
@@ -143,7 +143,7 @@ describe("POST /users", () => {
 describe("roles", () => {
   const ids: string[] = [];
   const signUp = async (body: Record<string, unknown> = {}) => {
-    const res = await request(app)
+    const res = await as(app, "shop")
       .post("/users")
       .send({ email: `user-${randomUUID()}@example.com`, name: "Ada", password: "a-long-enough-password", ...body });
     ids.push(res.body.id);
@@ -157,7 +157,7 @@ describe("roles", () => {
   it("new accounts are customers, and the role is in responses", async () => {
     const res = await signUp();
     expect(res.body.role).toBe("CUSTOMER");
-    expect((await request(app).get(`/users/${res.body.id}`)).body.role).toBe("CUSTOMER");
+    expect((await as(app, "admin").get(`/users/${res.body.id}`)).body.role).toBe("CUSTOMER");
   });
 
   it("ignores a role sent at sign-up", async () => {
@@ -168,8 +168,8 @@ describe("roles", () => {
 
   it("ignores a role sent to PATCH", async () => {
     const created = await signUp();
-    await request(app).patch(`/users/${created.body.id}`).send({ role: "ADMIN" });
-    expect((await request(app).get(`/users/${created.body.id}`)).body.role).toBe("CUSTOMER");
+    await as(app, "admin").patch(`/users/${created.body.id}`).send({ role: "ADMIN" });
+    expect((await as(app, "admin").get(`/users/${created.body.id}`)).body.role).toBe("CUSTOMER");
   });
 
   it("setUserRole promotes and revokes by email, in any case", async () => {

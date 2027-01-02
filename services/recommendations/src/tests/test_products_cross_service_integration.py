@@ -7,6 +7,8 @@ from pathlib import Path
 import httpx
 import pytest
 
+from src.config import settings
+
 from src.consumers.product_changed_consumer import poll_once, sqs_client
 from src.models import ProductEmbedding
 from src.tests.queues import clear_queue_for_test
@@ -14,6 +16,12 @@ from src.tests.queues import clear_queue_for_test
 PRODUCTS_DIR = Path(__file__).resolve().parents[3] / "products"
 PRODUCTS_PORT = 4099
 PRODUCTS_URL = f"http://localhost:{PRODUCTS_PORT}"
+# products only answers our own callers (ECOM-39). This test starts products
+# itself, so it decides which tokens products accepts: a test-only admin
+# token (creating and deleting products is the admin app's job) and this
+# service's real one.
+ADMIN_TOKEN = "recommendations-test-admin-token"
+ADMIN = {"X-Service-Token": ADMIN_TOKEN}
 QUEUE_URL = "http://sqs.us-east-1.localhost.localstack.cloud:4566/000000000000/local-recommendations-product-changed-queue"
 
 
@@ -62,6 +70,7 @@ def products_process():
     # process's environment leak into it, mirroring the same isolation
     # reasoning as orders' spawn of cart.
     env.pop("DATABASE_URL", None)
+    env["API_TOKENS"] = f"admin:{ADMIN_TOKEN},recommendations:{settings.service_token}"
 
     node22_bin = _resolve_node22_bin_dir()
     if node22_bin:
@@ -99,7 +108,7 @@ def test_real_product_create_via_http_produces_a_real_embedding_row(products_pro
         "sku": "WIDGET-XLANG-CROSSTEST",
         "stock": 2,
     }
-    res = httpx.post(f"{PRODUCTS_URL}/products", json=payload, timeout=5.0)
+    res = httpx.post(f"{PRODUCTS_URL}/products", json=payload, headers=ADMIN, timeout=5.0)
     assert res.status_code == 201
     product_id = res.json()["id"]
 
@@ -118,7 +127,7 @@ def test_real_product_create_via_http_produces_a_real_embedding_row(products_pro
         assert row is not None
         assert row.content == f"{payload['name']} {payload['description']}"
     finally:
-        httpx.delete(f"{PRODUCTS_URL}/products/{product_id}", timeout=5.0)
+        httpx.delete(f"{PRODUCTS_URL}/products/{product_id}", headers=ADMIN, timeout=5.0)
         time.sleep(0.5)
         poll_once()
 

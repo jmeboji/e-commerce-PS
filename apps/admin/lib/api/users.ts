@@ -1,4 +1,5 @@
 import { env } from "@/lib/env";
+import { serviceFetch } from "@/lib/api/service-fetch";
 
 // Local shape of the users service's public user (it never sends the
 // password hash). Kept separate from apps/web's copy on purpose: each app
@@ -25,7 +26,7 @@ export type CreateSessionResult =
 
 // Same login endpoint (and login limit) as the shop.
 export async function createSession(email: string, password: string, clientIp?: string): Promise<CreateSessionResult> {
-  const res = await fetch(`${env.USERS_URL}/sessions`, {
+  const res = await serviceFetch(`${env.USERS_URL}/sessions`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ email, password, clientIp }),
@@ -41,7 +42,7 @@ export async function createSession(email: string, password: string, clientIp?: 
 
 // null means the token is unknown, expired or logged out.
 export async function getSessionUser(token: string): Promise<UserResponse | null> {
-  const res = await fetch(`${env.USERS_URL}/sessions/current`, {
+  const res = await serviceFetch(`${env.USERS_URL}/sessions/current`, {
     headers: { Authorization: `Bearer ${token}` },
     cache: "no-store",
   });
@@ -51,7 +52,7 @@ export async function getSessionUser(token: string): Promise<UserResponse | null
 }
 
 export async function deleteSession(token: string): Promise<void> {
-  const res = await fetch(`${env.USERS_URL}/sessions/current`, {
+  const res = await serviceFetch(`${env.USERS_URL}/sessions/current`, {
     method: "DELETE",
     headers: { Authorization: `Bearer ${token}` },
   });
@@ -60,7 +61,7 @@ export async function deleteSession(token: string): Promise<void> {
 
 // null for an unknown (e.g. deleted) or malformed id.
 export async function getUser(id: string): Promise<UserResponse | null> {
-  const res = await fetch(`${env.USERS_URL}/users/${id}`, { cache: "no-store" });
+  const res = await serviceFetch(`${env.USERS_URL}/users/${id}`, { cache: "no-store" });
   if (res.status === 404 || res.status === 400) return null;
   if (!res.ok) throw new Error(`Users service responded with ${res.status}`);
   return (await res.json()) as UserResponse;

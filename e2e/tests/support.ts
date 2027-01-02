@@ -1,5 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { parseEnv } from "node:util";
 import { test as base, expect, type Page } from "@playwright/test";
 
 export const SHOP = "http://localhost:3000";
@@ -8,10 +10,20 @@ const USERS = "http://localhost:4001";
 const PRODUCTS = "http://localhost:4002";
 const INVENTORY = "http://localhost:4005";
 
-async function call(url: string, method: string, body?: unknown) {
+// The services only answer our own apps (ECOM-39). Test data is set up the
+// way the apps would do it, with the same tokens the running apps use:
+// sign-up as the shop, everything else as the admin app.
+function appToken(app: "web" | "admin"): string {
+  const token = parseEnv(readFileSync(`../apps/${app}/.env.local`, "utf-8")).SERVICE_TOKEN;
+  if (!token) throw new Error(`No SERVICE_TOKEN in apps/${app}/.env.local`);
+  return token;
+}
+const TOKENS = { shop: appToken("web"), admin: appToken("admin") };
+
+async function call(url: string, method: string, body?: unknown, as: keyof typeof TOKENS = "admin") {
   const res = await fetch(url, {
     method,
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "X-Service-Token": TOKENS[as] },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (!res.ok && res.status !== 404) throw new Error(`${method} ${url} -> ${res.status}: ${await res.text()}`);
@@ -62,7 +74,7 @@ class TestData {
   async user(name: string, { admin = false } = {}): Promise<TestUser> {
     const email = `e2e-${randomUUID().slice(0, 8)}@example.com`;
     const password = "correct-horse-battery";
-    const user = (await call(`${USERS}/users`, "POST", { name, email, password })) as { id: string };
+    const user = (await call(`${USERS}/users`, "POST", { name, email, password }, "shop")) as { id: string };
     this.users.push(user.id);
     if (admin) {
       // The only way to make an admin; no API sets roles.
